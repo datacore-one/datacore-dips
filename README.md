@@ -142,7 +142,7 @@ These existed without a catalogue row. They are listed by number until the catal
 | [0031](DIP-0031-agent-error-handling.md) | Agent Error Classification & Recovery | Ratified |
 | [0032](DIP-0032-egress-enforcement.md) | Egress Enforcement | Draft |
 | [0033](DIP-0033-delivery-verification.md) | Delivery Verification & Smoke Scenarios | Draft |
-| [0034](DIP-0034-event-ledger-substrate.md) | Event Ledger Substrate | Ratified |
+| [0034](DIP-0034-event-ledger-substrate.md) | Ledger | Draft (owner ratifies) |
 | [0035](DIP-0035-job-contracts.md) | Job Contracts + Unified Verifier | Ratified |
 | [0036](DIP-0036-config-plane.md) | Config Plane | Ratified |
 | [0037](DIP-0037-grounded-briefings.md) | Grounded Briefings | Ratified |
@@ -150,10 +150,7 @@ These existed without a catalogue row. They are listed by number until the catal
 | [0039](DIP-0039-server-first-artifacts.md) | Server-First Artifacts | Ratified |
 | [0040](DIP-0040-agent-consolidation.md) | Agent Consolidation | Ratified |
 | [0041](DIP-0041-executor-adapters.md) | Executor Adapters | Ratified |
-| [0042](DIP-0042-canonical-ledger.md) | Canonical Ledger & Finality | Draft |
-| [0043](DIP-0043-org-projection.md) | Org Projection & Genesis Import | Draft |
 | [0044](DIP-0044-actor-identity.md) | Actor Identity | Draft |
-| [0046](DIP-0046-git-transport.md) | Git as Ledger Transport | Draft |
 | [0047](DIP-0047-egress-attestation.md) | Egress Attestation — recording what agents do to the outside world | Draft |
 | [0048](DIP-0048-validation-envelope.md) | Shared Validation Envelope for PLUR Engrams ↔ EvoMap Genes | Draft — gated on Evolver-spike lift signal |
 | [0049](DIP-0049-module-tool-loading-architecture.md) | Module Tool Loading Architecture | Draft |
@@ -166,6 +163,9 @@ These existed without a catalogue row. They are listed by number until the catal
 | [0004](DIP-0004-knowledge-database.md) | Knowledge Database | Superseded |
 | [0006](DIP-0006-open-questions-management.md) | Open Questions Management | Superseded |
 | [0007](DIP-0007-inbox-done-option.md) | Inbox DONE Option | Superseded |
+| [0042](DIP-0042-canonical-ledger.md) | Canonical Ledger & Finality | Superseded |
+| [0043](DIP-0043-org-projection.md) | Org Projection & Genesis Import | Superseded |
+| [0046](DIP-0046-git-transport.md) | Git as Ledger Transport | Superseded |
 
 ---
 

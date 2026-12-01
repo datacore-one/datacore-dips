@@ -6,7 +6,8 @@
 | **Title** | Org Projection & Genesis Import |
 | **Author** | Datacore Team |
 | **Type** | Core |
-| **Status** | Draft |
+| **Status** | Superseded |
+| **Superseded By** | [DIP-0034](DIP-0034-event-ledger-substrate.md) (rewritten 2026-12-01: the small ledger) |
 | **Created** | 2026-08-04 |
 | **Updated** | 2026-08-04 |
 | **Tags** | `org-mode`, `ledger`, `projection`, `genesis-import`, `migration`, `gtd`, `datacore-v2` |
@@ -16,6 +17,8 @@
 | **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) — event schema, HLC, per-writer files, and fold semantics this DIP projects onto org and imports into via genesis. This DIP additionally requires two new `EVENT_TYPES` entries (`item.clock.start`, `item.clock.stop`) that DIP-0034's registry does not yet contain — see Specification and Compatibility. |
 | **Amends (deferred, not in this PR)** | [DIP-0034](DIP-0034-event-ledger-substrate.md)'s Source-of-Truth Boundary (Summary / head of Specification) and Open Question 1, which both name "its own ratified DIP" as the prerequisite for any org-mode migration onto the ledger. This DIP is that prerequisite DIP. Per this drafting wave's rule, DIP-0034's file itself is not edited here — ratifying DIP-0043 requires a small follow-up edit to DIP-0034's boundary statement, tracked as a to-do in Implementation, not performed by this document. |
 | **Relates to** | [DIP-0009](DIP-0009-gtd-specification.md) (GTD Specification — owns the org state vocabulary, Rich Task Standard, and file model this DIP projects), [DIP-0010](DIP-0010-external-sync-architecture.md) (External Sync Architecture — owns the "org-mode is the coordination layer / source of truth" claim this DIP proposes to retire for GTD tasks specifically), [DIP-0011](DIP-0011-nightshift-module.md) (Nightshift Module — its executor's direct writes to task files are the sharpest compatibility conflict this DIP creates, see Compatibility), `ENG-2026-0727-004` (duplicate resurrection / ID-conflict churn), `ENG-2026-0423-001` (git-lock silent failure) |
+
+> **Superseded (2026-12-01).** This draft is replaced by DIP-0034 as rewritten on 2026-12-01, which covers org printing in a few paragraphs. It is kept for its history and is not a rule.
 
 
 > **Published 2026-10-04 as Draft** (ledger upgrade Phase 3, audit A#13, B-F10).
