@@ -6,7 +6,8 @@
 | **Title** | Git as Ledger Transport |
 | **Author** | Datacore Team |
 | **Type** | Architecture |
-| **Status** | Draft |
+| **Status** | Superseded |
+| **Superseded By** | [DIP-0034](DIP-0034-event-ledger-substrate.md) (rewritten 2026-12-01: the small ledger) |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-09-12 |
 | **Tags** | `git`, `transport`, `ledger`, `sync`, `provenance`, `detectors` |
@@ -14,6 +15,8 @@
 | **Specs** | `.datacore/lib/jobs/manifest.yaml` (detector contracts) |
 | **Agents** | `nightshift-orchestrator`, `journal-coordinator`, `wrap-up-executor` |
 | **Relates to** | DIP-0011 (Nightshift — the `git push`-as-lock this replaces), DIP-0034 (Event Ledger Substrate — reserves this migration for its own DIP; membership uses the flat file in §11; no `member.*` amendment is required), DIP-0044 (Actor Identity — authentication, where this DIP is authorization), DIP-0035 (Job Contracts — detector contracts), DIP-0043 (Org Projection), DIP-0018 (Credential Management) |
+
+> **Superseded (2026-12-01).** This draft is replaced by DIP-0034 as rewritten on 2026-12-01, which covers git transport in a few paragraphs. It is kept for its history and is not a rule.
 
 ## Summary
 
