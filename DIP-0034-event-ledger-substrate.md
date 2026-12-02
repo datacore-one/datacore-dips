@@ -46,7 +46,7 @@ That target was built standalone and tested before this DIP was rewritten:
 
 | Field | Meaning |
 |---|---|
-| `id` | a random uuid |
+| `id` | the event's own id |
 | `writer` | `<actor>@<machine>`; must match the file name |
 | `n` | 1, 2, 3… within the file |
 | `prev` | sha256 of the previous line; `""` for the first |
@@ -58,10 +58,12 @@ That target was built standalone and tested before this DIP was rewritten:
 
 | Type | Meaning |
 |---|---|
-| `create` | a new task with a new uuid; ids are never rewritten |
+| `create` | a new task; its id is derived from this event (below) and never rewritten |
 | `set` | any change of fields: state, title, assignee, schedule, tags, properties, corrections |
 | `claim` | an agent asks to hold a task; it succeeds only if nobody holds it, and the claimant becomes the task's `worker` |
 | `release` | the holder gives the task back |
+
+**Task ids.** A task's id is the first 128 bits (32 hex characters) of the sha256 of its create event's `writer`, `n`, `at` and title. It is computed once, when the task is created. An edit of the title keeps the id, and a create re-appended by the recovery rule (section 6) keeps its original id.
 
 ### 3. State
 
@@ -70,12 +72,23 @@ That target was built standalone and tested before this DIP was rewritten:
 - **A closed task stays closed.** After DONE or CANCELLED, `set`s and `claim`s are ignored and reported. The one deliberate way back is a `set` carrying `reopen: true`. A `set` to a final state also releases the holder.
 - **The worker does not approve its own work.** A `set` to DONE by the task's `worker` is ignored and reported. The worker sets REVIEW, and someone else, normally the owner, confirms DONE.
 - **Unknown tasks.** An event on a task that was never created is ignored and reported.
+- **Assignment is approval.** Assigning a task to an agent is the delegation approval. There is no separate grant.
+
+**Fields with a fixed meaning.** Any field can be set; these have rules:
+
+| Field | Meaning |
+|---|---|
+| `repeat` | org repeater notation: `+1w` (next date = this date + interval), `++1w` (moved on until it is in the future), `.+1w` (completion date + interval). When an occurrence is set to REVIEW, DONE or CANCELLED, the same write creates the next occurrence with the new date. Removing `repeat` ends the series. |
+| `series` | on a repeated occurrence, the id of the first occurrence |
+| `external` | where the task is also tracked, for example `github:org/repo#123` (section 6) |
+| `key` | optional hash of the normalised text; a create whose `key` matches an open or cancelled task in the space is refused, so a refused suggestion does not come back |
 
 ### 4. Printed task lists
 
 - **Read-only.** Org task lists are printed from state, sorted and deterministic. They are never edited by hand: every change goes through the four commands.
 - **One list per space.** Work for an agent is an ordinary task with the `AI` tag and an assignee. An agent finds its work by asking for open tasks with that tag, assigned to it, that nobody holds. No separate agent list is printed.
-- **The inbox.** `inbox.org` stays free text, the single capture point, and is not part of the ledger.
+- **The inbox.** `inbox.org` stays free text, the single capture point, and is not part of the ledger. Captures wait there until processing creates a task, defers it or drops it.
+- **Someday is a state, not a list.** A backlog item is a task in the DEFERRED state, optionally with a wake date, shown as a view of the one list.
 
 ### 5. One door in
 
@@ -87,6 +100,7 @@ Every writer, whether the owner, the app or an agent, uses the same four command
 - **Normal merges cannot conflict,** because each file has one writer.
 - **When a merge does conflict on a ledger file, the published copy wins.** The writer re-appends its own unpublished events after it, with new `n`, `prev` and `lc`, so nothing it wrote is lost. This covers a reset log and two machines configured as the same writer.
 - **A writer repairs its own file.** If someone else changed lines of a writer's file, the writer's committed copy wins. Valid events that only the published copy has are re-appended.
+- **External trackers are mirrored.** Each tracker (GitHub, GitLab, Jira, Asana and others) has a mirror that is its own writer in the space. It turns changes on the tracker into `set` events and shows ledger claims and state changes on the tracker. Agents claim in the ledger, never only on the tracker. A reopen on the tracker becomes a `set` with `reopen: true`.
 - **A machine changes its writer name only after it has synced.** If it changes anyway, the commit check does not discard what was written under the old name. The change is moved aside to `ledger-refused/` (never committed) and reported, for a person to decide.
 
 ### 7. The check
@@ -101,13 +115,11 @@ The check runs on every commit and on every read. It verifies that:
 
 On read, a file is used up to its first bad line, and the bad line is reported. An unterminated last line (a crash mid-write) is ignored, and its own writer drops it before the next append.
 
-### 8. Kept apart from the ledger
+### 8. The log, kept apart from the ledger
 
-These go to a plain append-only log outside the ledger, with no fold and no effect on tasks:
-- job verdicts and other metrics;
-- receipts of outward actions;
-- spend;
-- agent check-ins.
+- **Files.** `<space>/log/<actor>@<machine>/<YYYY-MM>.jsonl`, one writer per file, the same line format as the ledger, and the same check.
+- **Content.** Job verdicts and other metrics, receipts of outward actions, spend, run times, briefing facts, agent check-ins, and messages that change no task. An entry may name a `task` and a `ref` (the id of a ledger event it belongs to).
+- **Never replayed.** No rule of task state reads the log, in the way an Ethereum contract cannot read the logs in its receipts. Old months can be archived without touching the ledger.
 
 ### 9. Extending
 
@@ -163,9 +175,10 @@ These go to a plain append-only log outside the ledger, with no fold and no effe
 
 ## Implementation
 
-| Step | State (2026-12-01) |
+| Step | State (2026-12-02) |
 |---|---|
-| One-page spec, reference implementation, tests written first | done: `ledger-poc/SPEC.md`, `pocledger.py` (369 lines), 20 tests pass |
+| One-page spec, reference implementation, tests written first | done: `ledger-poc/SPEC.md`, `pocledger.py`, 21 tests pass (task ids from the create event added 2026-12-02) |
+| The log, `repeat`, `external`, `key` | to do |
 | Simulation: six writers, a week of faults, four seeds | done: all invariants hold; the one loss found is fixed (writes under an old name are kept aside) |
 | Replay of the real history, compared task by task | done: 7,622 of 7,622 |
 | Adapters for the live readers; printer matching `next_actions.org` | to do |
@@ -175,8 +188,9 @@ These go to a plain append-only log outside the ledger, with no fold and no effe
 
 ## Open Questions
 
-- **A message event type** (`msg`) for conversation on a task. It is added the way section 9 describes, when it is needed.
-- **A merged ledger across spaces.** Later.
+- **A message event type** (`msg`). A message that changes no task goes in the log (section 8). A ledger type is added the way section 9 describes only if a message must change task state.
+- **A view across spaces.** One ledger per space is deliberate: the space's repository is its access boundary. A view across spaces reads each ledger and prints them together; it needs no merge, because no rule spans spaces. Later.
+- **Co-signing or multi-signature for risky actions.** Left out for now; added as its own change when needed.
 - **A format version field on events.** Not needed until a format change requires it.
 
 ## References
@@ -186,7 +200,9 @@ These go to a plain append-only log outside the ledger, with no fold and no effe
 - `2026-11-29-ledger-proof-of-concept-report.md`
 - `2026-11-29-ledger-replay-and-readers-report.md`
 - `2026-11-29-ledger-readers-inventory.md`
+- `2026-12-01-dips-against-the-new-ledger-report.md`
+- `2026-12-02-ledger-decisions-round-3-report.md`
 
 **Reference implementation:** `2-datacore/2-projects/ledger-poc/` (`SPEC.md`, `pocledger.py`, `test_ledger.py`, `sim.py`, `migrate/replay.py`).
 
-**History.** This DIP first described a signed, hub-arbitrated event ledger (2026-07-30), amended on 2026-09-14, 2026-10-23 (the hub) and 2026-10-31. It was rewritten whole on 2026-12-01 to the design above. The earlier text and its amendments are in this repository's git history.
+**History.** This DIP first described a signed, hub-arbitrated event ledger (2026-07-30), amended on 2026-09-14, 2026-10-23 (the hub) and 2026-10-31. It was rewritten whole on 2026-12-01 to the design above, with the owner's decisions of 2026-12-02 (task ids, the log, recurring tasks, external trackers, someday, assignment as approval) added before ratification. The earlier text and its amendments are in this repository's git history.
