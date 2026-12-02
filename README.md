@@ -142,7 +142,7 @@ These existed without a catalogue row. They are listed by number until the catal
 | [0031](DIP-0031-agent-error-handling.md) | Agent Error Classification & Recovery | Ratified |
 | [0032](DIP-0032-egress-enforcement.md) | Egress Enforcement | Draft |
 | [0033](DIP-0033-delivery-verification.md) | Delivery Verification & Smoke Scenarios | Draft |
-| [0034](DIP-0034-event-ledger-substrate.md) | Ledger | Draft (owner ratifies) |
+| [0034](DIP-0034-event-ledger-substrate.md) | Ledger | Ratified |
 | [0035](DIP-0035-job-contracts.md) | Job Contracts + Unified Verifier | Ratified |
 | [0036](DIP-0036-config-plane.md) | Config Plane | Ratified |
 | [0037](DIP-0037-grounded-briefings.md) | Grounded Briefings | Ratified |

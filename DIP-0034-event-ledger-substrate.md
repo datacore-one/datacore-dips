@@ -6,9 +6,9 @@
 | **Title** | Ledger |
 | **Author** | Datacore Team |
 | **Type** | Infrastructure |
-| **Status** | Draft (owner ratifies) |
+| **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-12-01 (rewritten whole: the small ledger) |
+| **Updated** | 2026-12-02 (rewritten whole: the small ledger; ratified by the owner) |
 | **Tags** | `ledger`, `events`, `tasks`, `git`, `hash-chain` |
 | **Affects** | `<space>/ledger/`, the printed org task lists, every reader and writer of tasks |
 | **Specs** | `2-datacore/2-projects/ledger-poc/SPEC.md` (one page), `pocledger.py` (reference implementation) |
