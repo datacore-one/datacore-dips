@@ -8,7 +8,7 @@
 | **Type** | Infrastructure |
 | **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-12-02 (rewritten whole: the small ledger; ratified by the owner) |
+| **Updated** | 2026-12-06 (one line: `org/nightshift.org` stays as a printed view, owner decision of 3 December). Before: 2026-12-02, rewritten whole, ratified by the owner |
 | **Tags** | `ledger`, `events`, `tasks`, `git`, `hash-chain` |
 | **Affects** | `<space>/ledger/`, the printed org task lists, every reader and writer of tasks |
 | **Specs** | `2-datacore/2-projects/ledger-poc/SPEC.md` (one page), `pocledger.py` (reference implementation) |
@@ -86,7 +86,7 @@ That target was built standalone and tested before this DIP was rewritten:
 ### 4. Printed task lists
 
 - **Read-only.** Org task lists are printed from state, sorted and deterministic. They are never edited by hand: every change goes through the four commands.
-- **One list per space.** Work for an agent is an ordinary task with the `AI` tag and an assignee. An agent finds its work by asking for open tasks with that tag, assigned to it, that nobody holds. No separate agent list is printed.
+- **One list per space.** Work for an agent is an ordinary task with the `AI` tag and an assignee. An agent finds its work by asking for open tasks with that tag, assigned to it, that nobody holds. The overnight runner prints that query's result as `org/nightshift.org`, a read-only view replaced in one step and never edited by hand (owner, 3 December 2026).
 - **The inbox.** `inbox.org` stays free text, the single capture point, and is not part of the ledger. Captures wait there until processing creates a task, defers it or drops it.
 - **Someday is a state, not a list.** A backlog item is a task in the DEFERRED state, optionally with a wake date, shown as a view of the one list.
 
@@ -163,7 +163,6 @@ On read, a file is used up to its first bad line, and the bad line is reported. 
   - voids and reversals;
   - conditional edits and edit conflicts;
   - the import of hand edits;
-  - `org/nightshift.org`;
   - the `item.*` event types and HLC ordering.
 
 ## Security Considerations
