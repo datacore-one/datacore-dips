@@ -6,7 +6,7 @@
 | **Title** | The overnight runner |
 | **Author** | Gregor, Claude |
 | **Type** | Module |
-| **Status** | Draft (rewritten whole, 2026-12-03; replaces the text ratified 2025-12-10 and its amendments) |
+| **Status** | Ratified (6 December 2026, datacore-dips 21; rewritten whole, replacing the text ratified 2025-12-10 and its amendments) |
 | **Created** | 2025-12-10 |
 | **Updated** | 2026-12-03 |
 | **Module** | nightshift |
