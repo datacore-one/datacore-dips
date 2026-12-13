@@ -10,7 +10,7 @@
 | **Created** | 2026-12-06 |
 | **Tags** | `delegation`, `approval`, `canary`, `requests`, `task-ledger` |
 | **Affects** | `.datacore/lib/delegation.py` (new; replaces `delegation_watch.py`, `delegation_canary.py` and `delegation_receipt.py` at the deletion change), `delegation_compare.py` (side by side, deleted with them), `taskrun.is_canary`, the Hermes plugin's `datacore_who_has_what` and filing door, the chief-of-staff module's review, the delegation jobs in `lib/jobs/manifest.yaml` and the box's pod schedule (`8-firm/1-tracks/ops/k3s/values-firm.yaml`) |
-| **Specs** | `2-datacore/2-projects/delegation-poc/SPEC.md` (one page), `.datacore/lib/delegation.py` (499 code lines, live since 13 December 2026) |
+| **Specs** | `2-datacore/2-projects/delegation-poc/SPEC.md` (one page), `.datacore/lib/delegation.py` (565 code lines, live since 13 December 2026) |
 | **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) (the task ledger: four commands, files only grow, the worker does not approve its own work), [DIP-0011](DIP-0011-nightshift-module.md) (the overnight runner: one query, plan-only for unapproved work) |
 | **Supersedes** | in [DIP-0009](DIP-0009-gtd-specification.md): the "Delegation review evidence change control" section of 13 September 2026, and items 3 and 4 of the 31 October 2026 amendment |
 
@@ -173,7 +173,7 @@ These replace `box-delegation-watch`, `box-delegation-outcome`, `box-delegation-
 
 ## Open questions
 
-1. **The line budget.** Settled: the owner set no fixed target (2026-12-06). Live: 499 code lines (the sandbox's 457, plus the switch and the filing door's roster lookups).
+1. **The line budget.** Settled: the owner set no fixed target (2026-12-06). Live: 565 code lines (the sandbox's 457, plus the switch, the filing door's roster lookups, and the guards the independent review asked for, so one malformed task never stops a reader).
 2. **Runners for Hermes and OpenClaw agents.** The overnight runner (DIP-0011) has only a Claude Code executor. The old claim loops of Tris, Mr Data and the chief of staff were removed from the pod schedule on 13 December (they claimed through the deleted old ledger), so work assigned to them waits until an executor for their runtime exists. Choosing to run them on another executor would spend differently and is the owner's decision.
 3. **The owner's own requests (section 1).** Filing under the owner's own writer needs the chat gateway's authenticated sender. The Hermes plugin does not receive it today, so the chief of staff's filings are still made under its own writer and run as plans until a person approves them.
 
