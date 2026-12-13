@@ -1,617 +1,166 @@
-# DIP-0035: Job Contracts + Unified Verifier
+# DIP-0035: Job health — one check, one repair per job
 
 | Field | Value |
 |-------|-------|
 | **DIP** | 0035 |
-| **Title** | Job Contracts + Unified Verifier |
-| **Author** | Datacore Team |
+| **Title** | Job health: one check, one repair per job |
+| **Author** | Gregor, Claude |
 | **Type** | Infrastructure |
-| **Status** | Ratified |
+| **Status** | Accepted: ratified by the owner on 9 December 2026 (rewritten whole; replaces "Job Contracts + Unified Verifier", ratified 2026-08-27, and its follow-ups) |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-08-27 |
-| **Tags** | `jobs`, `verification`, `manifest`, `artifacts`, `metric-attest`, `datacore-v2` |
-| **Affects** | `.datacore/lib/jobs/` (`manifest.py`, `checks.py`, `manifest.yaml`), `.datacore/lib/job_verify.py` |
-| **Specs** | `.datacore/lib/jobs/*.py`, `.datacore/lib/job_verify.py` |
-| **Agents** | any process operating a scheduled job on workstation/server/executor; `job_verify.py` itself as the verification runner |
-| **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) — hard: event schema, `EventLog`, actor resolution (DIP-0034 is itself unratified/Draft, so this dependency chain is Draft → Draft) |
-| **Relates to** | DIP-0034 (Event Ledger Substrate — `metric.attest` sink), `ENG-2026-0729-016` (ledger-mindset direction, item 2: verification contracts), `ENG-2026-0728-001` (silent-degradation failure genre), `ENG-2026-0423-001` (nightshift git-lock silent failure — same failure genre) |
-
-> **Ratification note (2026-08-27).** Status moved `Draft` → `Implemented` on the
-> owner's instruction. **No human review was performed on this DIP.** It is recorded
-> here rather than left implicit, because the governance rule in `CLAUDE.base.md` is
-> that `Implemented`/`Accepted` require owner ratification — this satisfies that rule
-> by owner instruction alone, not by review.
->
-> `Implemented` here means the work this DIP specifies has landed. It does **not**
-> mean every follow-up named in the body is closed; several of these DIPs explicitly
-> record outstanding gates as follow-up work, and those remain open. Read the
-> Implementation/Rollout sections for the per-DIP position rather than inferring it
-> from this status field.
+| **Updated** | 2026-12-13 |
+| **Depends on** | DIP-0034 (the task ledger), DIP-0011 (the overnight runner) |
 
 ## Summary
 
-Introduces a **declarative job manifest** (one YAML document listing every
-scheduled job on the three Datacore machines, each with one or more artifact
-contracts) and a **unified verifier** (`job_verify.py`) that loads the
-manifest, filters to one machine, checks every declared artifact against the
-filesystem, and records each job's verdict as a `metric.attest` event on the
-event ledger (DIP-0034). This replaces the pattern of hand-rolling a new,
-one-off watchdog script for every job that needs one — each repeating the
-same "assert outputs, not exit codes" logic, at different quality, with no
-shared contract format and no common durable record. This DIP is Phase 2 of
-the v2 rollout DIP-0034 names in its Rollout Plan; it consumes DIP-0034's
-event schema and `EventLog`/actor-resolution conventions without changing
-them.
+Every scheduled job is declared once, in the job list, with the files it must leave behind and what each must hold. On each machine one check reads that list, judges each job of that machine against its contract, and writes one verdict per job per run to the space's log. A failing job gets one repair task, filed through the task ledger's one door under the key `repair:<job>`. It is assigned to the agent that lives on the job's machine, or to a person when the list or the machine says so. A pass closes the repair, and a later failure reopens the same task. The repair's own check is the same check, with the job's contract unchanged.
 
-## Agent Context
+**What the owner said:**
+- **5 November 2026:** watchers and repair jobs are to be "simplified and refactored, not added to".
+- **6 December 2026,** accepting this rewrite's target: "one check of job health, and one repair per failing job, keyed."
+- **6 December 2026,** decision board `jobs-fat-loss`:
+  - a repair runs without approval ("it should not add bloat, minimum changes");
+  - a cancelled repair stays cancelled;
+  - the job list, not the error text, says what belongs to a person;
+  - only jobs in the list are judged;
+  - nobody is messaged per failing job, and the owner hears once when a repair becomes his ("there can be an update in the daily briefing").
 
-This section helps agents understand when and how to apply this DIP.
+## Why it was rewritten
 
-### When to Reference This DIP
+The text of 2026-07-30 described a declared job list and one verifier that only detected and alerted. It left remediation as an open question. Four months of follow-ups then answered it several times, each in its own file:
+- a streak counter that changed the alert's wording after three failures;
+- a repair intake with its own circuit breaker, usage pause, failure classes and code fingerprints;
+- a "job-verify: ... is failing" task in the inbox for recurring failures;
+- a morning sweep on the box with seven finders of its own, a second repair intake, a re-check and its own paging rule;
+- an escalation report, judged again by the verifier through a file.
 
-**Always reference when:**
-- Adding a new scheduled job (cron entry, systemd timer, launchd agent) on
-  `workstation`, `server`, or `executor` (machine names are installation-defined) and deciding whether it needs artifact
-  verification
-- About to write a new one-off watchdog script for a job — check
-  `jobs/manifest.yaml` first; ending that pattern is this DIP's reason to
-  exist
-- Interpreting a `metric.attest` event carrying `metric: "job.verify"` in
-  the DIP-0034 event ledger
-- Reconciling nightshift's own success signals (org-state properties,
-  `execution_recorder`, `failure-analyzer`'s classification) against a
-  `job_verify.py` verdict for the same run
-- Diagnosing whether a job failure is a per-execution error (DIP-0031's
-  territory) or a missing/stale output artifact (this DIP's territory)
+**The code grew to match:** five judges of job health, three ways a failing job became a task, five rules deciding whether to message a person, and 4,146 code lines in 14 files.
 
-### Quick Reference for Agents
-
-| Question | Answer |
-|----------|--------|
-| How do I add a new scheduled job to verification coverage? | Add one entry to `jobs/manifest.yaml` — see the worked example in Specification — instead of writing a new watchdog script |
-| Does `job_verify.py` replace nightshift's own success tracking? | No — it's a third, coarser per-machine artifact-existence signal alongside nightshift's org-state and `failure-analyzer`'s per-execution classification (DIP-0011, DIP-0031); reconciling the three is out of Phase 2 scope |
-| What event type does a verification verdict use? | `metric.attest` with payload `metric: "job.verify"` — this DIP owns only that one class of DIP-0034's namespaced `metric.attest` family, not the event type itself |
-| What agent runs `job_verify.py`? | None — it's invoked directly by the OS scheduler (cron/systemd/launchd), outside the agent registry; see Relationship to Adjacent DIPs |
-| How do I pick `max_age_hours` and `check` for a new artifact? | See "Choosing `max_age_hours` and `check` type" in Specification |
-
-### Related Agents
-
-| Agent | Uses This DIP For |
-|-------|-------------------|
-| `nightshift-orchestrator` | The executor host is one of the `--machine` targets `job_verify.py` checks; this agent's own org-state completion signal is a separate, complementary success signal for the same runs |
-| `failure-analyzer` | Classifies *why* an individual nightshift task execution failed (DIP-0031); complements, does not duplicate, `job_verify.py`'s output-side artifact check on the job as a whole |
-
-No registry agent currently invokes `job_verify.py` itself — it runs as a
-scheduler-triggered script (cron/systemd/launchd), never through the
-registry's `spawns`/`can_be_called_by` graph. See the DIP-0022 relationship
-below for why no agent-registry mechanism covers this yet.
-
-### Integration Points
-
-- [DIP-0034](DIP-0034-event-ledger-substrate.md) — hard dependency: `EventLog`, actor resolution, and the `metric.attest` namespaced family this DIP allocates its `job.verify` class from
-- [DIP-0031](DIP-0031-agent-error-handling.md) — complementary, not overlapping: per-execution diagnostic classification vs. this DIP's output-side artifact verification
-- [DIP-0024](DIP-0024-reactive-hooks-infrastructure.md) — no shared mechanism: its hook families have no scheduled-job event type; `job_verify.py` is scheduler-triggered, not hook-triggered
-- [DIP-0022](DIP-0022-module-specification.md) — silent on scheduled-work declaration; `jobs/manifest.yaml` is a new, orthogonal registry, not an extension of anything DIP-0022 defines
-- [DIP-0011](DIP-0011-nightshift-module.md) — the executor host is one of the `--machine` targets; adjacent to, not a replacement for, its own org-state and `execution_recorder` signals
-
-## Motivation
-
-### Problem: the silent-degradation failure genre, and retrofitted-watchdog sprawl
-
-Datacore's scheduled jobs (server crontab, executor systemd timers, workstation
-launchd agents) have historically been verified, if at all, by whether their
-own script exited zero. That check is necessary but not sufficient — a job
-can exit 0 while producing nothing useful, and every concrete failure so far
-has been exactly this shape, not a crash:
-
-- **Silent-by-degradation incidents** (`ENG-2026-0728-001`): a cron
-  environment was missing Claude credentials on 2 of 3 env files, so a job
-  reported "failed:" internally but the pipeline around it still exited 0;
-  an f-string bug killed a briefing-generation step for days with no
-  externally visible error, so downstream delivery silently sent nothing;
-  and an unset `OLLAMA_MODEL` env var went unnoticed for weeks, logged only
-  as `<unset>` on every run. `cos_verify_morning.py`'s own docstring
-  documents this directly: *"Every morning failure so far has been
-  silent-by-degradation, not a crash... `cos_morning.sh` only alerts when a
-  script exits non-zero. None of the above did. The gap is that nothing ever
-  checked the OUTPUTS."*
-- **Git-lock silent failure** (`ENG-2026-0423-001`, the same genre in a
-  different subsystem): nightshift's task-claiming mechanism failed silently
-  under a broken git state and reported "Complete! 0 tasks, 0 errors" —
-  indistinguishable from a genuinely empty queue, undetected for three days,
-  because nothing independently checked whether the claim's *output*
-  (a recorded attempt) actually existed.
-- **Retrofitted-watchdog sprawl**: the fix each time has been a new,
-  hand-built script scoped to one subsystem — `cos_verify_morning.py` for
-  the morning briefing pipeline (four artifact assertions, one credentials
-  check, ~300 lines), `cos_health_digest.sh` for health data, the
-  nightshift watchdog for git-state repair and heartbeat, `hl_watchdog.py`
-  for trading, `engagement_watchdog.py` for comms engagement. Each is
-  correct for its own job and independently maintained, but every new
-  scheduled job that deserves the same scrutiny means writing another
-  one-off script from scratch, re-solving "read the artifact, check
-  freshness, check content, alert on failure" every time with no shared
-  format and no common place the verdicts land.
-
-Both failure classes share a root cause with the one DIP-0034 names for
-task/ownership state: **there is no durable, declared contract for what "this
-job worked" means, checked independently of the job's own report of
-success.**
-
-### Use cases
-
-1. **Declare once, verify anywhere** — a job's artifact contract (what file,
-   how fresh, what content) lives in one manifest entry instead of bespoke
-   logic buried in a subsystem-specific script; the same `job_verify.py`
-   runner checks all of them.
-2. **Assert outputs, not exit codes** — the exact lesson
-   `cos_verify_morning.py` learned the hard way, generalized: `job_verify.py`
-   never looks at a job's own exit status; it independently inspects the
-   filesystem after the fact, so a job's own (possibly wrong) success report
-   cannot mask its output's absence.
-3. **A mechanical verification tier feeding the ledger** —
-   `job_verify.py`'s verdicts land as `metric.attest` events carrying
-   `metric: "job.verify"`, the class this DIP owns within DIP-0034's
-   namespaced `metric.attest` family (see DIP-0034's event-type table for
-   the other allocated classes, e.g. DIP-0037's `fact` class), giving each
-   per-run verdict a durable, hash-chained, queryable record, rather than
-   only a line in a log file that might itself be the artifact under test.
-4. **A foundation for consolidating the server's watchdogs** — Phase 6 revisits
-   whether `cos_verify_morning.py` and similar scripts can retire once the
-   manifest covers their jobs with enough confidence (see Rollout Plan);
-   this DIP does not retire anything itself.
+**What the real history showed (6 September to 6 December 2026):**
+- 174,762 verdicts across five machines, 25% failing;
+- 1,177 machine-made tasks about job health, up to 54 for one job;
+- of the 937 repair tasks, 13 were done and 16 sit in review; 906 were cancelled, most by the owner.
 
 ## Specification
 
-### Manifest schema (`jobs/manifest.py`)
-
-A manifest is a YAML document `{version: 1, jobs: [...]}`.
-
-**Job fields:**
-
-| Field | Type | Required | Notes |
-|---|---|---|---|
-| `name` | str | yes | unique across the manifest |
-| `machine` | str | yes | an installation-defined machine name (e.g. `workstation`, `server`, `executor`) |
-| `schedule` | str | yes | descriptive — cron syntax or free-text (e.g. a launchd interval description); not machine-parsed in Phase 2 |
-| `cmd` | str | yes | the command the schedule invokes (documentation only — never executed by the verifier) |
-| `artifacts` | list[Artifact] | yes | at least one |
-| `required_env` | list[str] | no (default `[]`) | environment variable *names* the job depends on (documentation; not itself checked by `job_verify.py` in Phase 2) |
-| `on_fail` | str | no (default `log`) | one of `log`, `telegram` — this job's alert routing |
-
-**Artifact fields:**
-
-| Field | Type | Required | Notes |
-|---|---|---|---|
-| `path` | str | yes | supports `{today}` and `~` expansion (below) |
-| `check` | str | no (default `exists`) | one of `exists`, `nonempty`, `json_has_keys`, `regex` |
-| `max_age_hours` | float | no | freshness bound; omitted means no freshness check |
-| `arg` | type depends on `check` | conditionally required | `None`/absent for `exists`/`nonempty` (an `arg` there is a validation error); a list of key strings for `json_has_keys`; a regex string for `regex` |
-
-`load_manifest(path) -> list[Job]` is **strict about shape, tolerant about
-extras**: an unknown top-level or per-job key is silently ignored (a newer
-manifest can add fields an older loader doesn't know about yet); a
-wrong-typed or missing *required* field is collected into a single
-`ManifestError`. Validation never fails fast — the whole document is
-checked, and every problem found is raised together, one per line, so a bad
-manifest can be fixed in one pass rather than an error-fix-rerun loop per
-field. Validation rules include: `version` must be `1`; `jobs` must be a
-list; each job is validated independently with a job-scoped error reference
-(`job 'name'` or `job #index` when the name itself is missing/invalid);
-duplicate job names are flagged; `machine`/`on_fail`/`check` must be one of
-their enumerated values; every job needs at least one artifact; an artifact's
-`arg` type must match what its `check` requires (`json_has_keys` needs a list,
-`regex` needs a string, `exists`/`nonempty` must carry no `arg` at all).
-
-### Worked example: a manifest job entry
-
-```yaml
-version: 1
-jobs:
-  - name: server-cos-morning-briefing
-    machine: server
-    schedule: "30 8 * * *"          # cron: 08:30 daily
-    cmd: "python3 cos_morning.py"
-    on_fail: telegram
-    required_env:
-      - ANTHROPIC_API_KEY
-      - OLLAMA_MODEL
-    artifacts:
-      - path: "~/cos/briefings/{today}.md"
-        check: nonempty
-        max_age_hours: 4            # daily job; ~half the interval plus slack
-      - path: "~/cos/state/morning_report.json"
-        check: json_has_keys
-        arg: ["status", "sections_generated"]
-        max_age_hours: 4
-```
-
-This entry would have caught the `ENG-2026-0728-001` failure modes it was
-modeled on: a missing `ANTHROPIC_API_KEY` or `OLLAMA_MODEL` is documented
-(though not itself checked by `job_verify.py` in Phase 2), and either an
-empty briefing file or a report JSON missing its expected keys fails the
-artifact checks independent of `cos_morning.py`'s own exit code.
-
-### Choosing `max_age_hours` and `check` type
-
-Neither choice is mechanically derivable from the schema, so:
-
-- **`max_age_hours`** — set it to roughly **2x the job's own schedule
-  interval**: a daily job then tolerates one missed run before alerting
-  rather than flapping on ordinary run-time jitter; an hourly job's
-  artifact should rarely be older than ~2 hours. Tighten it for artifacts
-  whose staleness has direct user impact (a briefing nobody saw this
-  morning); loosen it for low-stakes housekeeping jobs where a missed run
-  for a day is a shrug, not an incident.
-- **`check` type** — use `json_has_keys` for structured reports with an
-  expected shape (this catches "ran, wrote *a* file, but the fields
-  consumers actually read are missing" — exactly the `ENG-2026-0728-001`
-  failure mode); use `regex` for a content marker inside an otherwise
-  unstructured log or report; use `nonempty` for simple logs or briefings
-  where "wrote *something*" is the whole contract; reserve bare `exists`
-  for artifacts where presence alone is meaningful (a lock file, a
-  completion sentinel) and content is checked elsewhere.
-
-### Check types, path expansion, and freshness semantics (`jobs/checks.py`)
-
-`run_check(artifact, now=None) -> list[str]` **never raises** — every
-filesystem or content surprise (missing file, stale mtime, unreadable file,
-binary garbage, invalid JSON, a bad regex pattern) is converted into a
-human-readable error string naming the *expanded* path and the reason. An
-empty list means the contract holds.
-
-**Path expansion**: `{today}` is substituted with the local calendar date of
-`now` (`%Y-%m-%d`) **before** `~` is expanded via `os.path.expanduser`. `now`
-defaults to the wall clock (`time.time()`) but is always an explicit
-parameter, never a second independent clock read inside the function — this
-is the runner side of the job-contract system, not a deterministic fold, so
-reading the wall clock here is allowed, but callers (including tests) fully
-control behavior by injecting `now`.
-
-**Check pipeline**, per artifact:
-
-1. **File exists** (`os.stat`) — else a single "does not exist" error,
-   short-circuiting the rest of the pipeline; nothing else is checkable
-   without a file.
-2. **Freshness** (only if `max_age_hours` is set) — the file's mtime must be
-   `>= now - max_age_hours * 3600`, else a "stale" error naming the actual
-   age and the configured limit.
-3. **Type check** — `exists` is a no-op beyond step 1; `nonempty` requires
-   `st_size > 0`; `json_has_keys` reads the file as UTF-8 (replacing
-   undecodable bytes rather than raising), parses it as JSON, requires the
-   root to be an object, and reports which of the required keys are missing;
-   `regex` reads the file as text and requires `re.search(arg, text)` to
-   match.
-
-Steps 2 and 3 both run and **accumulate independently** — a file can be both
-stale *and* missing required JSON keys, and both are reported in the same
-run — only step 1 (existence) short-circuits, since nothing past it is
-checkable.
-
-### Runner behavior (`job_verify.py`)
-
-```
-job_verify.py --machine {workstation,server,executor}
-    [--manifest PATH] [--alert {log,telegram}] [--no-emit] [--space DIR]
-```
-
-`DATACORE_ROOT` resolution mirrors `ledger/keys.py`: `$DATACORE_ROOT` env var,
-else `~/Data`. It sets the default `--manifest` path
-(`<DATACORE_ROOT>/.datacore/lib/jobs/manifest.yaml`), the default `--space`
-(events are written to `<space>/.datacore/events/`), and the location of the
-Telegram alert helper script.
-
-The runner loads the manifest, filters to the jobs declared for `--machine`,
-and runs every artifact's contract check for each of those jobs.
-
-**Per-job isolation**: an unexpected exception anywhere in one job's check
-pipeline is captured as a failure string naming that job and the exception,
-rather than propagating — one broken job's bug can never abort verification
-of the rest of the manifest. This mirrors DIP-0034's per-writer file
-isolation: a fault in one unit of work must never take down the whole run.
-
-**`metric.attest` events**: unless `--no-emit` is passed, the runner appends
-one `metric.attest` event per checked job via `EventLog(space, actor)`
-(DIP-0034), with payload `{"metric": "job.verify", "job": <name>, "ok":
-<bool>, "failures": [<error strings>]}`. `job.verify` is this DIP's sole
-allocated class within DIP-0034's namespaced `metric.attest` family — the
-`metric` field is the discriminator other classes (e.g. DIP-0037's `fact`
-class) use to share the same event type without colliding; see DIP-0034's
-event-type table. Actor resolution matches `ledger_cli.py`:
-`$DATACORE_ACTOR`, else `socket.gethostname()`.
-
-**Alert dispatch semantics**: each job's own manifest-declared `on_fail`
-(`log` or `telegram`) is the **source of truth** for which channel that
-job's alert goes to. `--alert`, when passed, **overrides `on_fail` for every
-job in the run** — e.g. `--alert log` silences Telegram for a run even for
-jobs declared `on_fail: telegram`. `--alert` defaults to an explicit `None`
-sentinel (not to `"log"`) specifically so the runner can distinguish "the
-operator did not pass this flag" from "the operator explicitly chose
-`log`" — left unset, each failing job uses its own `on_fail`. Exactly one
-alert is dispatched per failing job:
-
-- `log` mode is stderr-only — no external call is made.
-- `telegram` mode makes a best-effort attempt via a subprocess call to the
-  Telegram alert helper; if the helper script is absent on this machine, or
-  the send itself fails, the runner falls back to a stderr note rather than
-  silently dropping the alert — an alert attempt is never invisible.
-
-**Stdout/stderr discipline** (matches `ledger_cli.py`): stdout carries
-*only* the final summary line — `OK <n> jobs <m> artifacts`, or
-`OK 0 jobs 0 artifacts` when no jobs match the requested machine; every
-diagnostic (per-job failure blocks, alert notes, clean error messages) goes
-to stderr.
-
-**Exit codes**: `0` means every checked job's every artifact passed; `1`
-means at least one job failed, *or* the manifest itself could not be loaded
-(a `ManifestError` or an `OSError` reading the manifest file is caught and
-reported as a clean one-line stderr message — never a raw traceback).
-
-### The "assert outputs, not exit codes" principle
-
-`job_verify.py` never inspects a job's own exit code, and never re-executes
-a job's `cmd`. It is a strictly output-side, independent check run after the
-fact against the filesystem — generalizing exactly the lesson
-`cos_verify_morning.py`'s own docstring states about `cos_morning.sh`: a
-script exiting 0 is necessary but not sufficient evidence that its intended
-artifact actually exists and is fresh. Because the verifier never consults
-the job's own success signal, that signal being wrong (silently swallowed
-error, credentials missing, an unset env var producing a degraded-but-still-
-"successful" run) cannot mask the absence of the artifact it was supposed to
-produce — the exact class of failure named in `ENG-2026-0728-001` and
-`ENG-2026-0423-001`.
-
-### Changes Required
-
-- **New**: `.datacore/lib/jobs/manifest.py` (schema + loader), `.datacore/lib/jobs/checks.py`
-  (artifact contract checks), `.datacore/lib/jobs/manifest.yaml` (real manifest data for
-  all three machines), `.datacore/lib/job_verify.py` (unified runner).
-- **New (tests)**: `.datacore/lib/tests/test_jobs_manifest.py`,
-  `.datacore/lib/tests/test_jobs_checks.py`, `.datacore/lib/tests/test_job_verify.py`.
-
-### New Components
-
-- `jobs.manifest` — `Job`/`Artifact` dataclasses, `load_manifest`,
-  `ManifestError`, and the `MACHINES`/`CHECKS`/`ON_FAILS` enumerations.
-- `jobs.checks` — `expand_path`, `run_check`.
-- `job_verify.py` — the operator CLI above (`_check_job`, `_dispatch_alert`,
-  `_send_telegram`, `main`).
-
-### Interface Changes
-
-- New operator CLI `job_verify.py`: report-only when `--no-emit` is passed
-  (as used for the Phase 2 close-out live run below); without it, appends
-  `metric.attest` events to the target space's event ledger.
-- New declarative file `jobs/manifest.yaml`, one entry per scheduled job
-  across all three machines, with its own evidence-sources header
-  documenting where each artifact path was traced from.
-- No existing watchdog script (`cos_verify_morning.py`,
-  `cos_health_digest.sh`, the nightshift watchdog, or any other
-  subsystem-specific check) is removed, modified, or superseded by this DIP
-  — `job_verify.py` runs alongside them. See Rollout Plan for the retirement
-  criteria that would eventually change that.
-
-### Relationship to Adjacent DIPs (DIP-0031, DIP-0024, DIP-0022, DIP-0011)
-
-This DIP's mechanism is scheduled-job artifact verification. Four adjacent
-DIPs cover nearby ground without conflicting:
-
-- **DIP-0031 (Agent Error Classification & Recovery)** targets the same
-  "silent-degradation" failure genre this DIP does, at a different layer:
-  DIP-0031 diagnoses *why* an individual agent/task execution failed
-  (non-empty error strings, `transient`/`context`/`capability`/
-  `specification` classification, retry semantics) inside nightshift's own
-  task-execution pipeline. `job_verify.py` checks *whether a scheduled
-  job's output artifact exists and is fresh*, independent of any execution
-  diagnostic, across all three machines. They are complementary layers —
-  execution diagnostics vs. output-side contract verification — not
-  competing ones, and neither DIP's mechanism shares a code path with the
-  other.
-- **DIP-0024 (Reactive Hooks Infrastructure)** has no scheduled-job event
-  type in any of its hook families (Claude Code, Git, Datacore
-  Internal/agent-lifecycle). `job_verify.py` is invoked directly by the OS
-  scheduler (cron, systemd timer, launchd), not through DIP-0024's hook
-  composer — there is no shared trigger mechanism to reconcile.
-- **DIP-0022 (Module Specification)** does not define any mechanism for a
-  module to declare scheduled/cron work — its five capability layers
-  (tool/skill/agent/command/workflow) and `module.yaml` schema have no
-  `schedule:` field. `jobs/manifest.yaml` therefore neither conforms to,
-  extends, nor bypasses anything DIP-0022 specifies; it is a new,
-  orthogonal, cross-machine registry with no DIP-0022 precedent to align
-  with.
-- **DIP-0011 (Nightshift Module)** already gives nightshift two of its own
-  success signals — org-mode task states (`NIGHTSHIFT_STATUS`/
-  `NIGHTSHIFT_SCORE` properties) and DIP-0031's execution records via
-  `failure-analyzer`. Declaring nightshift's scheduled jobs in this DIP's
-  manifest adds a *third*, coarser-grained signal: "did this scheduled
-  invocation produce its expected artifact," checked independently of both.
-  The three signals answer different-grained questions and none
-  contradicts another in principle, but this DIP does not attempt to
-  reconcile them if they ever disagree (e.g. nightshift reports "5/5 tasks
-  completed" while `job_verify.py` reports the batch-report artifact is
-  stale) — that reconciliation is out of Phase 2 scope (see Open Questions).
-  Separately, DIP-0011's own `.datacore/modules/nightshift/schedules.yaml`
-  is nightshift's *internal* scheduler-adapter config (id/schedule/command/
-  enabled, consumed by `cron_adapter.py`/`systemd_adapter.py` to decide
-  when nightshift itself runs) — a different artifact with a different
-  purpose from this DIP's cross-machine, cross-module verification
-  manifest. The two are not meant to merge.
-
-## Rationale
-
-**Why a declarative manifest instead of another hand-rolled script per
-job?** One schema, one validation pass, one runner. `cos_verify_morning.py`
-is effectively a case study in what one hand-built watchdog costs to build
-and maintain for a single job's four artifacts (~300 lines, its own
-credentials check, its own alerting). The manifest generalizes that pattern
-to every scheduled job across three machines as declarative data — adding a
-new job's contract is a manifest entry, not a new script.
-
-**Why per-job `on_fail` with a whole-run `--alert` override, rather than one
-global setting?** Individual jobs carry different criticality — a missed
-morning briefing deserves a Telegram alert; a missed research log does not —
-but an operator running the full manifest by hand (as in this Phase 2
-close-out) needs a way to silence noisy channels for one run without editing
-the manifest. This was adjudicated during implementation (Task 2.3): per-job
-`on_fail` is the routing source of truth, `--alert` is a whole-run override,
-and the `None` sentinel default is what lets the runner tell "not passed"
-apart from "explicitly chosen."
-
-**Why never-raise / accumulate instead of short-circuit-on-first-error?**
-Mirrors DIP-0034's never-raises registry reads and per-writer isolation: one
-broken job's check must never abort verification of every other job in the
-manifest, and a file that is simultaneously stale and missing required
-content should be reported as both problems in a single run rather than
-forcing a fix-rerun cycle per symptom.
-
-**Why `metric.attest` into the ledger rather than only a log line?**
-DIP-0034 defines `metric.attest` as a namespaced family, one class per
-consumer, distinguished by a `metric` discriminator in the payload; this
-DIP allocates and owns the `job.verify` class (its Rollout Plan names Phase
-2/DIP-0035 as that class's first consumer). Other classes — e.g. DIP-0037's
-`fact` class — share the same event type without colliding. A durable,
-hash-chained, queryable record of "did job X actually produce its artifact,
-and when" survives
-independently of whichever log file might itself be the artifact under test,
-and it gives the "mechanical artifact checks" verification tier named in
-`ENG-2026-0729-016` (item 2) its first real consumer and its first real
-data.
-
-### Alternatives considered
-
-- **Keep hand-rolling a watchdog per job** — rejected; exactly the sprawl
-  this DIP exists to end, and each new one-off script re-implements
-  "assert outputs, not exit codes" at variable quality.
-- **Verify by checking the job's own exit code** — rejected; this is
-  precisely the previously-inadequate mechanism (`cos_morning.sh` alerting
-  only on nonzero exit) that produced the incidents in `ENG-2026-0728-001`
-  and `ENG-2026-0423-001`.
-- **One global `on_fail` setting for the whole manifest instead of
-  per-job + override** — rejected per the Task 2.3 adjudication; it would
-  lose the ability to route routine jobs to log-only while keeping
-  high-stakes jobs on Telegram by default, without also losing the
-  operator's ability to silence a channel for a single manual run.
-
-## Backwards Compatibility
-
-Additive and non-breaking. No existing watchdog script, cron entry, systemd
-timer, or launchd agent is modified, removed, or migrated by this DIP.
-`jobs/manifest.yaml` documents jobs that already run on their existing
-schedules; `job_verify.py` is a separate, independently-run check against
-its own manifest file — it does not replace, wrap, or invoke any job's own
-`cmd`. A missing or unreadable manifest fails `job_verify.py` cleanly
-(nonzero exit, a clean stderr message) rather than crashing; a machine with
-no jobs declared for it returns `OK 0 jobs 0 artifacts` rather than erroring.
-
-## Security Considerations
-
-- **Public-repo constraint.** This DIP's content and `jobs/manifest.yaml`
-  contain no secrets: `required_env` names environment variable *names*
-  only, never values, and every path uses `~`, `{today}`, or
-  `$DATACORE_ROOT` rather than any machine-specific absolute path.
-- **Telegram alert fallback.** The Telegram send helper is invoked as a
-  best-effort subprocess call; a missing helper script or a failing send
-  degrades to a stderr note, never a crash and never a silently dropped
-  alert — the same fail-safe posture DIP-0034 uses for its registry reads.
-- **`metric.attest` payload contents.** Failure strings in the emitted event
-  payload include the expanded filesystem paths that failed their check —
-  these are local paths on whichever machine `job_verify.py` ran on, written
-  to that machine's own ledger event file; this DIP does not transmit any
-  path to a different machine or a shared public artifact.
-- **Not an enforcement or remediation system.** `job_verify.py` detects and
-  reports; it does not restart, retry, or otherwise remediate a failing job.
-  Remediation policy (auto-retry, escalation on repeated failure) is
-  explicitly out of scope for Phase 2 (see Open Questions).
-
-## Implementation
-
-### Reference Implementation
-
-`.datacore/lib/jobs/` (`manifest.py`, `checks.py`, `manifest.yaml`) and
-`.datacore/lib/job_verify.py`, with tests under `.datacore/lib/tests/`
-(`test_jobs_manifest.py`, `test_jobs_checks.py`, `test_job_verify.py`) — 70
-job-contract-specific tests, 363 total in the full suite at HEAD of
-`feat/datacore-v2`, zero pre-existing or new failures.
-
-`manifest.yaml` declares all 18 real scheduled jobs across the three
-machines (most on the server and executor, a few on the workstation), each with at least one
-evidence-derived artifact contract traced to a script, systemd unit,
-launchd plist, or source file read directly during authoring. 4 artifacts
-carry `# TODO(verify-on-<machine>)` markers where no direct code-traced
-writer for a persisted artifact was found; those use the job's own
-script/state-directory as an honest fallback pending Phase 6 on-machine
-confirmation, rather than inventing a path.
-
-**Live verification run** (2026-07-30, `--machine workstation --alert log
---no-emit`):
-
-```
-OK 2 jobs 2 artifacts
-```
-
-exit 0 — both workstation-declared jobs (`workstation-agent-stream-rsync`, `workstation-lens-sync`)
-passed their exists-only contracts.
-
-Commit reference: `feat(v2): populate job manifest for all machines`
-(branch `feat/datacore-v2`).
-
-### Rollout Plan
-
-**Phase 2 (this DIP — shipped): the manifest + verifier.** Schema and
-loader, artifact checks, unified runner, real manifest data for all three
-machines, `metric.attest` emission, Telegram alert plugin with a log
-fallback. No cron entry, systemd unit, or launchd agent is changed;
-`job_verify.py` runs report-only alongside every existing watchdog.
-
-**Phase 6 (follow-on, interface-locked at this writing).** (1) Resolve the
-4 `TODO(verify-on-*)` markers by confirming actual writers and freshness
-thresholds directly on every machine. (2) Switch the server's own
-verification step to invoke `job_verify.py` (directly, or wired into
-`cos_sync`'s own health surface) once (1) is resolved. (3) Retire
-`cos_verify_morning.py` only after 7 consecutive green days of
-`job_verify.py` running in its place for the jobs it covers — a deliberate
-overlap period rather than a flag-day cutover, so a manifest gap does not
-silently reintroduce the exact failure genre this DIP exists to close.
-
-## Open Questions
-
-1. **`TODO(verify-on-*)` resolution** — deferred to Phase 6 by design (see
-   `manifest.yaml`'s own evidence-sources header); this DIP establishes the
-   honesty convention (mark uncertainty explicitly rather than invent a
-   path) but does not itself resolve the 4 currently-open markers.
-2. **Remediation policy** — `job_verify.py` currently only detects and
-   alerts; whether a Phase 6+ follow-on should add auto-retry or
-   auto-escalation on repeated failure is unresolved.
-3. **Cross-machine rollup** — each `job_verify.py` invocation covers exactly
-   one `--machine`; whether a later phase wants a single view folding all
-   three machines' `metric.attest` events (via `ledger.index`, DIP-0034) is
-   deferred until Phase 6 produces enough real multi-day data to design
-   against.
-4. **Schedule-string tooling** — the workstation jobs' `schedule` field is currently
-   descriptive prose (a launchd interval description) rather than cron
-   syntax; if a future tool wants to compute "is this job overdue" from
-   `schedule` directly, it will need either a stricter per-platform schema
-   or an explicit schedule-kind field (cron / launchd / systemd timer).
-
-## References
-
-- `ENG-2026-0728-001` — the silent-degradation failure genre this DIP
-  generalizes a fix for (credentials missing on 2 of 3 env files, an
-  f-string bug silently killing briefings for days, an unset env var
-  logged as `<unset>` for weeks) — the same genre `cos_verify_morning.py`'s
-  own docstring names as its motivation.
-- `ENG-2026-0423-001` — nightshift git-lock silent failure ("Complete! 0
-  tasks, 0 errors" undetected for three days); the same failure genre in a
-  different subsystem, and one of the two incidents DIP-0034 cites as
-  motivating durable, independently-checkable records of what actually
-  happened.
-- `ENG-2026-0729-016` — ledger-mindset direction; item 2 ("verification
-  contracts declared at task creation") is this DIP's mandate.
-- DIP-0034 — Event Ledger Substrate; defines `metric.attest` as a
-  namespaced family and allocates this DIP the `job.verify` class within it
-  (see DIP-0034's event-type table; its Rollout Plan names Phase 2/DIP-0035
-  as that class's first consumer), and defines the `EventLog`/actor-resolution
-  conventions `job_verify.py` reuses without modification.
-- `cos_verify_morning.py` — the retrofitted, hand-built watchdog whose own
-  docstring documents the concrete silent-degradation incidents this DIP's
-  manifest-and-runner approach generalizes a fix for.
+1. **The job list** is the one declaration of scheduled work: the tracked `.datacore/lib/jobs/manifest.yaml`, with the installation's `manifest.local.yaml` laid over it. A local job replaces the tracked job of the same name; local-only jobs follow.
+   - **A job** has `name`, `machine`, `schedule`, `cmd` and `artifacts` (at least one).
+   - **Optional job fields the check reads:**
+     - `repair: host` and `delegate: false` (the repair is a person's);
+     - `require_synced_repos`;
+     - `every` with `after` (a visitor's gated duty).
+   - **An artifact** has:
+     - `path`, where `~`, `{today}` and `*` (its newest match) are expanded;
+     - `check`, with an optional `arg`;
+     - optional `max_age_hours` and `since` (`join` or `arrival`).
+   - **Check types:**
+     - `exists`, `nonempty`, `min_bytes`, `json_has_keys`;
+     - `regex` (any line);
+     - `last_line_regex` (the last non-empty line);
+     - `no_crash` (no crash marker in the last 40 lines, unless the last line says `result: ok`).
+   - **Fields other tools read stay in the list:**
+     - `required_env` (the config plane, DIP-0036);
+     - `exit_ok` (the run envelope);
+     - `scope` and `trigger` (the visitor join).
+   - `on_fail` is no longer read.
+   - **A malformed entry** is reported as ignored, and every other job is still checked.
+2. **The one check** judges each artifact of each job on its machine:
+   - it exists;
+   - it is no older than `max_age_hours`, in wall-clock age on every machine (a visitor checks itself only after its join has run its duties);
+   - a visitor's duty was written in this session, or in this window for a gated duty;
+   - its type check holds;
+   - a job whose repository is behind its upstream gets only that failure.
+
+   An empty file is read once more after three seconds. Nothing raises: a bad file, pattern or entry is that job's failure, never the end of the run.
+3. **One verdict per job per run** goes to the space's log (`metric.attest`, data `{metric: job.verify, job, ok, failures}`). The log is never replayed. The record's shape is unchanged, so the delegation gate and the reliability scoreboard read it as before.
+4. **One repair task per job, ever.** A failing job's repair is `Ledger.ensure("Repair <job>: failing on <machine>", key="repair:<job>")` in the system space. It carries the job, the machine, the failures, the hash of the job's entry, and its check.
+   - **Who repairs:** the agent that lives on the job's machine (owner, 2026-10-01).
+     - A person's machine, or a job marked `repair: host` or `delegate: false`, gives the repair to that machine's person or the owner, without the `AI` tag.
+     - A job nobody can repair is reported, and nothing is filed.
+   - **A pass closes it.** The check sets it DONE, writing as its own writer (`jobcheck@<machine>`), so the agent that did the repair never confirms its own work.
+   - **A later failure reopens the same task,** with the current contract and failures, and its run bookkeeping cleared.
+   - **A cancelled repair stays cancelled** until a person reopens it (owner, 2026-12-06).
+5. **A repair runs without approval** (owner, 2026-12-06). This narrows the rule of 2026-08-28 and 2026-11-17 that machine-made work waits for approval; for repairs filed by the one check, the owner's merge of any code change is the gate.
+   - The overnight runner counts the one check's own writes on a `repair:` task as approval, as it counts the daily canary's task.
+   - Any other agent changing what the work is voids that approval, as for every task.
+   - A code change is still a pull request only the owner merges (owner, 2026-09-25).
+   - After three failed checks the runner hands the task to a person (DIP-0011).
+6. **The repair's check** is `jobcheck.py check --job <job> --machine <machine> --contract <hash> --task <id>`. It passes only when the job's entry is byte for byte what it was when the repair was filed, and either the job passes or the task's pull request is open.
+7. **Who hears about it.**
+   - Nobody is messaged per failing job.
+   - The check prints one line, once, when a repair becomes a person's, and one line per job nobody can repair. The existing alert wrapper relays these lines.
+   - The daily briefing reports repairs that became the owner's, one line each: open `repair:` tasks assigned to him, or tasks waiting for a person after three failed tries.
+8. **One door in:**
+   - `jobcheck.py run --machine M [--space DIR] [--dry]`, on each machine's schedule;
+   - `jobcheck.py check ...`, as each repair's check.
+
+   `run` exits 1 when any job fails. `--dry` writes nothing and sends nothing.
+
+### What it must not do
+
+- File a second repair task for a job.
+- Leave a repair open for a job that passes.
+- Refile a repair a person cancelled.
+- Change the job list.
+- Run, restart or edit a job.
+- Merge anything.
+- Guess from an error's text who must repair it.
+- Judge anything that is not a job in the list.
+- Message a person per failure.
+- Stop because one job or one entry is bad.
+
+### Invariants (each is a test in the reference implementation)
+
+1. One repair task per job, whatever the sequence of runs, passes and failures.
+2. A passing job has no open repair after the run that saw it pass.
+3. Exactly one verdict per job per run; none on a dry run.
+4. Nothing raises on bad input.
+5. A repair goes where its check can run: the job's machine's agent, or a person.
+6. A changed contract is never a fix.
+7. A cancelled repair is never reopened by the check.
+8. Only jobs in the list are judged.
+
+## Absorbed and superseded
+
+| Earlier text or code | Now |
+|---|---|
+| Alert routing per job (`on_fail`, `--alert`), the daily cool-down, the 24-hour withheld window, grouped escalations | point 7: a person hears once when a repair is theirs |
+| Open question 2 (remediation policy) and the streak counter that answered it (2026-09-03) | points 4 and 5: the open repair is the streak; the runner's three failed checks (DIP-0031's threshold) hand it to a person |
+| The repair intake, its circuit breaker, usage pause, failure classes and fingerprints | point 4 and the runner's own limits |
+| The "job-verify: ... is failing" task | point 4: the repair is the task |
+| The morning sweep and re-check, their seven finders and second repair intake | gone (owner, 2026-12-06): what is worth repairing is a job in the list |
+| The escalation report and its job | a ledger query: repairs a person must take |
+| Text markers for faults no agent can fix | the list's `repair: host` field (owner, 2026-10-23 and 2026-12-06) |
+| Sleep accounting for the laptop | wall-clock age (point 2): it changed no verdict on 30 of 30 Mac jobs |
+| `fix_check.py` (contract unchanged and the job verifies; an open pull request waits) | point 6 |
+| Verdicts as signed events in the old event files | point 3: the log, unsigned (owner, 2026-12-06, phase E board) |
+| Open question 1 (paths still marked to verify) | unchanged: the list's honesty convention stays |
+| Open questions 3 and 4 (cross-machine view, schedule syntax) | withdrawn: no reader needs them |
+
+**Kept as they are, outside this document:**
+- the run envelope (`jobs/run.py`);
+- the job list's two lints (`grounded`, `fixtures`), run as tests;
+- the cadence counter (`cadence_liveness.py`), a producer whose file one job's contract reads;
+- the roster helpers in `jobs/manifest.py`.
+
+## Documents that depend on this one
+
+| DIP | What changes |
+|---|---|
+| DIP-0011 (overnight runner) | A `repair:` task the one check wrote runs without a person's approval, like the daily canary's task. "The job verifier reports a failed run" becomes "the one check" |
+| DIP-0031 (error handling) | None: its three-run threshold is the runner's three failed checks |
+| DIP-0034 (task ledger) | None: the repair uses `Ledger.ensure`, `set reopen=true` and `Log` as specified |
+| DIP-0036 (config plane) | The audit moves from `job_verify.py --doctor` to its own command line in `config_plane.py` |
+| DIP-0037 (grounded briefings) | None: the `job.verify` record is unchanged |
+| DIP-0039 (server-first artifacts) | The server's verifier cron becomes the one check |
+| DIP-0041 (executor adapters) | Its example command names the one check |
+| DIP-0044 (actor identity) | None: `--machine` is unchanged |
+| DIP-0050 (cadences as duties, draft) | A late cadence is no longer escalated per cadence through the repair intake; the cadence count is one job, with one repair |
+
+## Reference implementation
+
+- **`2-datacore/2-projects/jobs-poc/jobcheck.py`:** 285 code lines and 31 tests.
+- **A three-line change to the overnight runner:** `patches/taskrun-repair-approval.diff`.
+- **Proven on three months of real verdicts:** 119 repair tasks where the old code filed 1,177, and the same verdicts as the old check on all 30 of the Mac's jobs.
+
+It moves into the live code at fat-loss step 8, wired to nothing until the switch.
