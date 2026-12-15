@@ -8,9 +8,9 @@
 | **Type** | Infrastructure |
 | **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-08-27 |
+| **Updated** | 2026-12-15 (proposed: visitors and the join, pending owner ratification) |
 | **Tags** | `jobs`, `verification`, `manifest`, `artifacts`, `metric-attest`, `datacore-v2` |
-| **Affects** | `.datacore/lib/jobs/` (`manifest.py`, `checks.py`, `manifest.yaml`), `.datacore/lib/job_verify.py` |
+| **Affects** | `.datacore/lib/jobs/` (`manifest.py`, `checks.py`, `manifest.yaml`), `.datacore/lib/job_verify.py`, `.datacore/lib/visitor_join.py` |
 | **Specs** | `.datacore/lib/jobs/*.py`, `.datacore/lib/job_verify.py` |
 | **Agents** | any process operating a scheduled job on workstation/server/executor; `job_verify.py` itself as the verification runner |
 | **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) — hard: event schema, `EventLog`, actor resolution (DIP-0034 is itself unratified/Draft, so this dependency chain is Draft → Draft) |
@@ -436,6 +436,45 @@ DIPs cover nearby ground without conflicting:
   when nightshift itself runs) — a different artifact with a different
   purpose from this DIP's cross-machine, cross-module verification
   manifest. The two are not meant to merge.
+
+### Visitors and the join
+
+_Proposed 2026-12-15, pending the owner's ratification. Absorbs DIP-0046 §14 and §15, which were left in a
+superseded document and still governed the Mac's join; the rules below replace them whole._
+
+**Residents and visitors.** A machine is a *resident* when its presence is promised (a server) and a *visitor*
+when it is not (a laptop: it arrives when a person opens the lid and leaves without notice). A closed lid is a
+leave, not a failure. A visitor carries no clock: none of its jobs has a time of day (owner, 7 October 2026). Each
+of its jobs names the session event that fires it in `trigger:` — `wake`, `join`, `arrival` or `awake` — and is
+judged `since: join` or `since: arrival`. An `arrival` job may carry a window (`every: day|week|month`, `after:
+"HH:MM"`) and then runs at the first presence inside it (owner, 2 October 2026). Freshness on a visitor is measured
+in awake time. An undeclared machine is a resident.
+
+**The join** (`visitor_join.py`, ticked by the visitor's scheduler every few minutes while awake). A join is due
+on a full wake (a dark wake is not one), after a join that did not converge (never more often than every ten
+minutes), and every four waking hours. One join runs at a time. A join:
+
+1. **Measures what is only on this machine, before syncing**: per space, its uncommitted files and the commits on
+   its main branch that its remote-tracking branch lacks, and what the last fetch brought that is not merged.
+   Read from git alone; the join itself never contacts a remote. A space synced by hand (`.datacore/sync-phase`
+   says `manual`) is not measured (owner, 15 December 2026).
+2. **Converges**: the hourly cycle, which syncs every space through the one door and prints the task lists.
+3. **Measures again.**
+4. **Judges**: the join converged when the cycle ended 0 and no space holds commits on main that are not on its
+   remote. Files the sync holds back by rule (a deletion, a submodule pointer, a file the commit hook refuses) do
+   not make it unconverged: the sync names them in its notes (owner, 15 December 2026).
+5. **Runs the job checker** at every attempt, converged or not, so a machine whose sync fails still reports
+   (owner, 15 December 2026).
+6. **Runs its duties**: after a converged join, every `join` job, and on the first join of a session every
+   `arrival` job (a windowed one only inside its window). When the cycle names the spaces it could not sync, those
+   spaces wait alone and the duties still run; when it names none, no duty but the checker runs.
+7. **Writes one record** (`join.json`: `joined_at`, `arrived_at`, `converged`, `ahead_by`, `behind_by`,
+   `blocked`), atomically, after the duties, and **only when the join converged**.
+
+**The one alarm.** Because only a converged join rewrites `join.json`, its age in awake time is "how long this
+visitor has been present without converging". Eight waking hours is an incident; a failed join on a train alerts
+nobody. A failed duty is retried after 15 minutes (`join`) or 2 hours (`arrival`, at most once a session), a
+windowed one only inside the window it failed in; a retry never rewrites the record.
 
 ## Rationale
 

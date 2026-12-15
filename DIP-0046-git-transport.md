@@ -1202,6 +1202,8 @@ server"*; this makes that sentence normative.
 
 ### 14. Residents and visitors
 
+> **Moved (proposed 2026-12-15).** §14 and §15 are restated whole in DIP-0035, "Visitors and the join".
+
 A node is a **resident** if its presence is promised and a **visitor** if it is
 not. The axis is not human-versus-agent — agents write from a laptop all day —
 but whether the node can be relied on to be there.
