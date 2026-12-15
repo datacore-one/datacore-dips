@@ -97,7 +97,7 @@ See [DIP-0000-template.md](DIP-0000-template.md) for the template.
 |-----|-------|--------|
 | [0009](DIP-0009-gtd-specification.md) | GTD System Specification | Ratified |
 | [0010](DIP-0010-external-sync-architecture.md) | External Sync Architecture | Ratified |
-| [0011](DIP-0011-nightshift-module.md) | Nightshift Module | Ratified |
+| [0011](DIP-0011-nightshift-module.md) | Nightshift Module | Ratified (6 December 2026, datacore-dips 21; rewritten whole, replacing the text ratified 2025-12-10 and its amendments) |
 
 ### Domain Modules
 
@@ -155,6 +155,7 @@ These existed without a catalogue row. They are listed by number until the catal
 | [0048](DIP-0048-validation-envelope.md) | Shared Validation Envelope for PLUR Engrams ↔ EvoMap Genes | Draft — gated on Evolver-spike lift signal |
 | [0049](DIP-0049-module-tool-loading-architecture.md) | Module Tool Loading Architecture | Draft |
 | [0050](DIP-0050-cadences-as-assigned-duties.md) | Cadences as assigned duties, executed by their owners | Draft (owner ratifies) |
+| [0051](DIP-0051-remote-space-protocol.md) | Remote Space Protocol | Draft |
 
 ### Historical / Superseded
 

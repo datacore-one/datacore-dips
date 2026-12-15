@@ -1506,3 +1506,105 @@ _Items below are outside v1.0 scope. They remain specified for future implementa
 - **Traceability:** Earlier audit change records remain to preserve rationale;
   this correction supersedes their universal rename/scoped-name requirements.
   Historical Implemented status does not ratify an unmerged audit amendment.
+
+---
+
+## Version 2 Extension: Permissions, UI Hooks, and Signed Releases
+
+This extension adds three optional top-level sections to `module.yaml` — `permissions`, `ui`, and `signature` — enabling fail-closed capability enforcement, declarative UI surfaces, and cryptographic verification of module bundles. All three sections are optional so existing v1 and v2 manifests remain 100% backwards-compatible.
+
+### 1. Declarative Permissions (`permissions`)
+
+Modules declare the exact data scopes, MCP tools, outbound network hosts, and side-effect classes they require:
+
+```yaml
+permissions:
+  data_scopes:
+    - space:read
+    - module-data:write
+  mcp_tools:
+    - datacore.gtd.*
+    - datacore.search
+  outbound_hosts:
+    - api.acme.example
+    - "*.cdn.acme.example"
+  effects:
+    - fs:write
+    - net:egress
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `data_scopes` | `list[str]` | Data namespaces the module may read or write (e.g., `space:read`, `org:tasks:write`, `module-data:read`). Scoped colon-prefix wildcards (`space:*`) are permitted; bare `*` is forbidden. |
+| `mcp_tools` | `list[str]` | MCP tools the module may invoke (e.g., `datacore.gtd.*`, `datacore.search`). Dotted-namespace prefix wildcards (`namespace.*`) are permitted; bare `*` is forbidden. |
+| `outbound_hosts` | `list[str]` | Hostnames permitted for outbound network calls (exact host or subdomain wildcard `*.example.com`, no scheme/path/port). Bare `*` is forbidden. |
+| `effects` | `list[str]` | Side-effect classes permitted (e.g., `fs:write`, `net:egress`, `exec:subprocess`, `ledger:append`, `delegate:task`). |
+
+#### Fail-Closed Enforcement
+
+Runtime enforcement (`enforce_permission(manifest, kind, target)` in `.datacore/lib/module_manifest.py`) is **strictly fail-closed**:
+
+- Supported `kind` values are `data_scope`, `mcp_tool`, `outbound_host`, and `effect`.
+- Any unknown `kind`, empty `target`, missing `permissions` block, missing list, or unmatched target returns `(False, reason)`.
+- A module that omits `permissions` remains valid for manifest loading (backwards compatibility) but is denied every privileged capability check until permissions are explicitly declared.
+- Unknown keys inside `permissions` fail manifest validation.
+
+### 2. Declarative UI Hooks (`ui`)
+
+Modules that contribute visual surfaces to desktop, web, or briefing clients declare them under `ui`:
+
+```yaml
+ui:
+  briefing_section:
+    id: sales-pipeline
+    title: Sales Pipeline
+    order: 30
+    renderer: ui/briefing.md
+  cards:
+    - id: open-deals
+      title: Open Deals
+      data_source: datacore.sales.open_deals
+      size: medium
+  views:
+    - id: pipeline-board
+      title: Pipeline Board
+      route: /modules/sales/pipeline
+      entry: ui/pipeline.html
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `briefing_section` | `object` | Optional daily briefing contribution. Requires non-empty `id` and `title`; optional integer `order`, string `renderer` / `template` / `component`. |
+| `cards` | `list[object]` | Optional dashboard cards. Each entry requires non-empty `id` and `title`; optional `data_source`, `component`, `size`. |
+| `views` | `list[object]` | Optional full-page views. Each entry requires non-empty `id`, `title`, and `route` (MUST start with `/`); optional `entry` / `component`. |
+
+Unknown keys inside `ui` fail manifest validation.
+
+### 3. Signed Releases (`signature`)
+
+Distributed module bundles may carry an Ed25519 cryptographic signature binding the manifest metadata and every tracked file in the module directory:
+
+```yaml
+signature:
+  algorithm: ed25519
+  sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  sig: "<base64-encoded 64-byte Ed25519 signature>"
+  key_id: "org-release-2026"
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `algorithm` | `str` | MUST be `"ed25519"`. |
+| `sha256` | `str` | 64-character lowercase hexadecimal SHA-256 digest of the canonical module bundle. |
+| `sig` | `str` | Base64-encoded 64-byte Ed25519 signature over the canonical signing payload. |
+| `key_id` | `str` | Key identifier selecting the trusted Ed25519 public key used for verification. |
+
+#### Canonical Bundle Digest & Verification
+
+1. **Bundle digest (`compute_bundle_sha256`):** Walk the module directory in sorted POSIX relative-path order, excluding VCS metadata (`.git`), compiled caches (`__pycache__`, `.pytest_cache`, `*.pyc`), local private overlays (`CLAUDE.local.md`, composed `CLAUDE.md`), and symlinks escaping the module root. Hash each file's relative path, byte length, and content digest into a single SHA-256. For `module.yaml` itself, strip the top-level `signature` key and serialize the remaining manifest canonically as sorted compact JSON so embedding `signature` into `module.yaml` does not invalidate the bundle digest while any edit to manifest fields or permissions is detected.
+2. **Signing payload:** Concatenate the domain separator `datacore-module-manifest-v2\n` with the sorted compact JSON of `{"algorithm": "ed25519", "key_id": key_id, "name": manifest["name"], "sha256": bundle_sha256, "version": manifest["version"]}`.
+3. **Verification (`verify_manifest_signature`):** Validate the `signature` block, recompute `compute_bundle_sha256(directory)`, compare digests in constant time, and verify the Ed25519 signature against the pinned public key. Any modified, added, or deleted file, or any altered manifest field, fails verification.
+
+### Reference Implementation
+
+- `.datacore/lib/module_manifest.py`: `load_manifest()`, `validate_manifest()`, `enforce_permission()`, `compute_bundle_sha256()`, `sign_manifest_bundle()`, and `verify_manifest_signature()`.
