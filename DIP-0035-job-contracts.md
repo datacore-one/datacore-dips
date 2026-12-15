@@ -457,7 +457,8 @@ minutes), and every four waking hours. One join runs at a time. A join:
 1. **Measures what is only on this machine, before syncing**: per space, its uncommitted files and the commits on
    its main branch that its remote-tracking branch lacks, and what the last fetch brought that is not merged.
    Read from git alone; the join itself never contacts a remote. A space synced by hand (`.datacore/sync-phase`
-   says `manual`) is not measured (owner, 15 December 2026).
+   says `manual`) is not measured (owner, 15 December 2026), nor is a space the sync leaves alone too (no remote,
+   or no commit yet).
 2. **Converges**: the hourly cycle, which syncs every space through the one door and prints the task lists.
 3. **Measures again.**
 4. **Judges**: the join converged when the cycle ended 0 and no space holds commits on main that are not on its
@@ -467,9 +468,13 @@ minutes), and every four waking hours. One join runs at a time. A join:
    (owner, 15 December 2026).
 6. **Runs its duties**: after a converged join, every `join` job, and on the first join of a session every
    `arrival` job (a windowed one only inside its window). When the cycle names the spaces it could not sync, those
-   spaces wait alone and the duties still run; when it names none, no duty but the checker runs.
+   spaces wait alone and the duties still run; so do the spaces still holding an unpushed commit after a cycle that
+   ended 0 (offline, busy). When a failed cycle names no space, no duty but the checker runs. The checker runs once
+   per join.
 7. **Writes one record** (`join.json`: `joined_at`, `arrived_at`, `converged`, `ahead_by`, `behind_by`,
-   `blocked`), atomically, after the duties, and **only when the join converged**.
+   `blocked`), atomically, after the duties, and **only when the join converged**. Every attempt writes
+   `join-attempt.json` and one line in `join.log`; one that did not converge names its waiting spaces, blocked
+   spaces and errors there.
 
 **The one alarm.** Because only a converged join rewrites `join.json`, its age in awake time is "how long this
 visitor has been present without converging". Eight waking hours is an incident; a failed join on a train alerts
