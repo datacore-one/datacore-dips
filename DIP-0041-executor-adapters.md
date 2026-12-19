@@ -26,10 +26,10 @@ In Datacore 3.0, unattended task execution runs through one minimal runtime stac
    - Selects eligible tasks assigned to this actor from the DIP-0034 ledger using priority-weighted scheduling and recurrence evaluation (`algos/scheduler.py`).
    - Enforces single-instance exclusivity, worktree/branch containment, quota/circuit-breaker pauses (`algos/resilience.py`), and never allows an executor to approve or merge its own work (`REVIEW` only; humans confirm `DONE`).
 2. **Fenced Result Publication (`result_publish.py`, `.datacore/docs/fenced-result-publication.md`):**
-   - Each execution lease issues a strictly monotonic `fence_token` via `LeaseStore` (`algos/storage.py`).
-   - Results are published through `ResultPublisher`, which rejects stale writes whose `fence_token` is lower than the highest accepted token for that task (prevents split-brain duplicate commits after timeout or network partition).
+   - Each execution lease issues a strictly monotonic `fencing_token` via `LeaseStore` (`algos/storage.py`; corresponding to the reserved `fence_token` field in DIP-0034 JSONL event `data`).
+   - Results are published through `ResultPublisher`, whose `validate_write` enforces exact `cur.fencing_token == fencing_token`, matching `holder`, and `cur.expires_at > now` before accepting writes (preventing split-brain duplicate commits after timeout or network partition).
 3. **Pluggable Storage Protocols (`algos/storage.py`):**
-   - Solo installations use local SQLite/JSONL defaults (`LeaseTable`, `SqliteNonceStore`, local ledger publisher); enterprise hosts inject external stores implementing the same `LeaseStore` and `ResultPublisher` typing `Protocol` interfaces with zero fork.
+   - Solo installations use `LeaseAuthority` (`result_publish.py`, wrapping pure `algos.scheduler.LeaseTable` over a `fcntl.flock`-locked `leases.json` file) plus local ledger publication; enterprise hosts inject external stores implementing the same `LeaseStore` and `ResultPublisher` typing `Protocol` interfaces with zero fork.
 4. **Executor Adapters & Registry Generation (`executors/*.py`, `gen_claude_agents.py`):**
    - All harness/LLM calls go through `get_executor(name).run(...)`, emitting `spend.record` attestations to the DIP-0034 log rather than shelling out directly.
 

@@ -16,7 +16,7 @@
 | **Specs** | `.datacore/bin/creds`, `.datacore/lib/creds.py`, `.datacore/lib/credential_access.py`, `.datacore/lib/credential_store.py`, `.datacore/lib/credential_files.py`, `.datacore/lib/config_plane.py`, `.datacore/lib/algos/secrets_scan.py`, `.datacore/lib/secret_redact.py`, `.datacore/config/credential-stores.yaml` |
 | **Agents** | every agent, script, and module consuming external API credentials or verifying host credential parity |
 
-> **Datacore 3.0 draft rewrite (2026-12-19, awaiting owner ratification).** Replaces the earlier `.datacore/specs/credential-index.yaml` proposal with the implemented Datacore 3.0 `creds` broker, store registry, cross-host fingerprint comparator, and redaction/entropy-scanning pipeline.
+> **Datacore 3.0 draft rewrite (2026-12-19, awaiting owner ratification).** Updates the earlier standalone `.datacore/specs/credential-index.yaml` proposal to document the implemented Datacore 3.0 `creds` broker (backed by the installation's private `.datacore/secrets/credential-index.yaml`), store inventory (`.datacore/config/credential-stores.yaml`), cross-host fingerprint comparator, and redaction/entropy-scanning pipeline.
 
 ## Summary
 
@@ -40,9 +40,10 @@ All consumers request credentials through `.datacore/bin/creds` (implemented by 
 | `creds show <id>` / `creds list` / `creds search <q>` | Inspects declared metadata and storage locations without printing secret values. |
 | `creds sync` | Reassembles the host's generated runtime environment (`.datacore/env/.env`, per DIP-0036) from canonical secret sources. |
 
-### 2. Declarative Store Registry & Generated Env
+### 2. Credential Index, Store Inventory & Generated Env
 
-- `.datacore/config/credential-stores.yaml` declares store backends, scope precedence, and secret file routing.
+- Runtime resolution reads the installation's private credential index (`.datacore/secrets/credential-index.yaml`, resolved by `credential_access.py`) for credential IDs, variable names, scope precedence, and platform store routing (`storage` / `storage_linux`).
+- `.datacore/config/credential-stores.yaml` declares two path lists for drift and duplicate auditing: `stores` (Datacore-owned env files) and `external` (third-party app env files treated as a separate namespace).
 - Runtime env files (`.datacore/env/.env`) are **generated artifacts** managed by `creds sync` and `config_plane.py`; manual edits are overwritten on the next sync.
 - Source secret files live outside public repositories (gitignored or in a dedicated private secrets repository) and are never committed to code or space repositories.
 
@@ -56,8 +57,7 @@ Before concluding a credential is revoked or instructing an owner to rotate a ke
 
 ### 4. Leak Prevention & Redaction (`algos/secrets_scan.py`, `secret_redact.py`)
 
-- **Pre-commit / pre-push scanning (`algos/secrets_scan.py`):** combines provider key patterns with Shannon-entropy token detection (`shannon_entropy`, `find_high_entropy_tokens`) to block accidental secret commits.
-- **Stream redaction (`secret_redact.py`):** command output that could carry headers, URLs, or environment values is piped through `secret_redact.py` rather than hand-rolled regex masks.
+- **Token & entropy scanning (`algos/secrets_scan.py`) + stream redaction (`secret_redact.py`):** `algos/secrets_scan.py` provides pure `AhoCorasick` matching and Shannon-entropy detection (`shannon_entropy`, `find_high_entropy_tokens`), consumed by `secret_redact.py` alongside provider key patterns to redact headers, URLs, and command output rather than hand-rolled regex masks.
 
 ## Security Considerations
 
