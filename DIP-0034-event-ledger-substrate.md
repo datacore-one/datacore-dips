@@ -8,7 +8,7 @@
 | **Type** | Protocol |
 | **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-12-19 (Protocol alignment for Datacore 3.0: live runtime paths, HLC/org-tree-merge/storage protocols, Section 9a vNext fields — pending owner ratification of 3.0 updates). Before: 2026-12-06 (`org/nightshift.org` stays as a printed view); 2026-12-02 (rewritten whole, ratified by the owner) |
+| **Updated** | 2026-12-19 (Protocol alignment for Datacore 3.0: live runtime paths, HLC timestamps, Section 9a vNext fields — pending owner ratification of 3.0 updates). Before: 2026-12-06 (`org/nightshift.org` stays as a printed view); 2026-12-02 (rewritten whole, ratified by the owner) |
 | **Tags** | `ledger`, `events`, `tasks`, `git`, `hash-chain`, `protocol` |
 | **Affects** | `<space>/ledger/`, `.datacore/lib/taskledger.py`, `.datacore/lib/ledger_project_org.py`, `.datacore/lib/ledger_recover.py`, `.datacore/lib/ledger_attest.py`, `.datacore/lib/algos/hlc.py` |
 | **Specs** | `.datacore/lib/taskledger.py`, `.datacore/lib/ledger_project_org.py`, `.datacore/lib/ledger_recover.py`, `.datacore/lib/ledger_attest.py`, `.datacore/lib/algos/hlc.py` |
