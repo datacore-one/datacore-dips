@@ -5,13 +5,13 @@
 | **DIP** | 0034 |
 | **Title** | Ledger |
 | **Author** | Datacore Team |
-| **Type** | Infrastructure |
+| **Type** | Protocol |
 | **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-12-19 (Section 9a: reserved vNext fields and command/envelope separation for Datacore 3.0). Before: 2026-12-06 (`org/nightshift.org` stays as a printed view); 2026-12-02 (rewritten whole, ratified by the owner) |
-| **Tags** | `ledger`, `events`, `tasks`, `git`, `hash-chain` |
-| **Affects** | `<space>/ledger/`, the printed org task lists, every reader and writer of tasks |
-| **Specs** | `2-datacore/2-projects/ledger-poc/SPEC.md` (one page), `pocledger.py` (reference implementation) |
+| **Updated** | 2026-12-19 (Protocol alignment for Datacore 3.0: live runtime paths, HLC timestamps, Section 9a vNext fields — pending owner ratification of 3.0 updates). Before: 2026-12-06 (`org/nightshift.org` stays as a printed view); 2026-12-02 (rewritten whole, ratified by the owner) |
+| **Tags** | `ledger`, `events`, `tasks`, `git`, `hash-chain`, `protocol` |
+| **Affects** | `<space>/ledger/`, `.datacore/lib/taskledger.py`, `.datacore/lib/ledger_project_org.py`, `.datacore/lib/ledger_recover.py`, `.datacore/lib/ledger_attest.py`, `.datacore/lib/algos/hlc.py` |
+| **Specs** | `.datacore/lib/taskledger.py`, `.datacore/lib/ledger_project_org.py`, `.datacore/lib/ledger_recover.py`, `.datacore/lib/ledger_attest.py`, `.datacore/lib/algos/hlc.py` |
 | **Agents** | every agent that adds, changes, claims or releases a task |
 | **Supersedes** | [DIP-0042](DIP-0042-canonical-ledger.md) (canonical ledger and finality), [DIP-0043](DIP-0043-org-projection.md) (org projection and genesis import), [DIP-0046](DIP-0046-git-transport.md) (git as ledger transport) |
 

@@ -1,20 +1,41 @@
-# DIP-0041: Executor Adapters
+# DIP-0041: Task Runner, Fencing & Executor Adapters
 
 | Field | Value |
 |-------|-------|
 | **DIP** | 0041 |
-| **Title** | Executor Adapters |
+| **Title** | Task Runner, Fencing & Executor Adapters |
 | **Author** | Datacore Team |
-| **Type** | Infrastructure |
+| **Type** | Protocol |
 | **Status** | Ratified |
-| **Depends** | DIP-0034 (Event Ledger Substrate) — hard dependency for the shadow-accounting half only (`ledger.log.EventLog`, the `spend.record` event type, its fold handler); the executor-abstraction half and the generator half are each independently functional without it — see Compatibility |
+| **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) (Ledger), [DIP-0038](DIP-0038-action-loop-cosign.md) (Unified Policy, Guardrails & Extension Bus) |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-09-12 |
-| **Tags** | `executors`, `provider-registry`, `shadow-accounting`, `spend.record`, `harness-generation`, `datacore-v2` |
-| **Affects** | `.datacore/lib/executors/__init__.py`, `.datacore/lib/executors/base.py`, `.datacore/lib/executors/claude_code.py`, `.datacore/lib/executors/hermes.py`, `.datacore/lib/executors/api.py`, `.datacore/lib/tests/test_executors.py`, `.datacore/lib/gen_claude_agents.py`, `.datacore/lib/tests/test_gen_claude_agents.py`, `.datacore/lib/ledger/fold.py` (`_handle_spend`, consumed not modified), `cos_generate.py`/`cos_reasoning.py` + one nightshift call site (deploy-side, not in this repo — named as follow-up below), `.datacore/modules/nightshift/module.yaml` (deploy-side, stale evaluator names — named as follow-up below) |
-| **Specs** | `.datacore/lib/executors/base.py`, `.datacore/lib/gen_claude_agents.py` |
-| **Agents** | any process that currently shells out to a specific harness CLI directly (candidates for migrating to `get_executor()`: `cos_generate.py`, `cos_reasoning.py`, the nightshift briefing call site owned by the registered `nightshift-orchestrator` agent, and datacore-bench's Layer A/B harness calls per DIP-0025); `registry_gc.py` and `gen_claude_agents.py` as the registry's two lifecycle/build tools; `agent-registry-auditor` as the registered agent that audits DIP-0016 compliance of the generator's own output surface (`.datacore/agents/*.md`) |
-| **Relates to** | `ENG-2026-0718-002` (provider-registry directive this DIP generalizes one layer up), `ENG-2026-0729-016` (ledger-mindset direction — shadow accounting item 3, conservation invariant item 4), DIP-0034 (Event Ledger Substrate — `spend.record` event this DIP is the first live producer of), DIP-0016 (Agent Registry — the schema `gen_claude_agents.py` reads), DIP-0040 (Agent Consolidation — the registry GC pass and evaluator roster this DIP's generator runs downstream of), DIP-0018 (Credential Management — governs executor provider credentials; deferred to, not defined by, this DIP), DIP-0026 (Architectural Primitives — `get_executor()`/`register()` is a named instance of the Adapter Pattern catalogued there), DIP-0036 (Config Plane — the runtime credential/config materialisation surface this DIP's adapters read), DIP-0025 (datacore-bench — named migration candidate) |
+| **Updated** | 2026-12-19 (Datacore 3.0 protocol update: `taskrun.py`, fenced result publication, `LeaseStore`/`ResultPublisher` protocols, scheduler & circuit-breaker algorithms — pending owner ratification of 3.0 updates) |
+| **Tags** | `executors`, `taskrun`, `fencing`, `scheduler`, `resilience`, `shadow-accounting`, `protocol` |
+| **Affects** | `.datacore/lib/taskrun.py`, `.datacore/lib/taskrun_agent.py`, `.datacore/lib/taskrun_guards.py`, `.datacore/lib/result_publish.py`, `.datacore/docs/fenced-result-publication.md`, `.datacore/lib/algos/scheduler.py`, `.datacore/lib/algos/resilience.py`, `.datacore/lib/algos/storage.py`, `.datacore/lib/executors/__init__.py`, `.datacore/lib/executors/base.py`, `.datacore/lib/executors/claude_code.py`, `.datacore/lib/executors/hermes.py`, `.datacore/lib/executors/api.py`, `.datacore/lib/gen_claude_agents.py` |
+| **Specs** | `.datacore/lib/taskrun.py`, `.datacore/lib/result_publish.py`, `.datacore/docs/fenced-result-publication.md`, `.datacore/lib/algos/scheduler.py`, `.datacore/lib/algos/resilience.py`, `.datacore/lib/algos/storage.py`, `.datacore/lib/executors/base.py`, `.datacore/lib/gen_claude_agents.py` |
+| **Agents** | any runner or process that claims tasks, invokes an LLM/harness executor, or publishes execution results |
+| **Relates to** | [DIP-0016](DIP-0016-agent-registry.md), [DIP-0018](DIP-0018-credential-management.md), [DIP-0022](DIP-0022-module-specification.md), [DIP-0034](DIP-0034-event-ledger-substrate.md), [DIP-0035](DIP-0035-job-contracts.md), [DIP-0038](DIP-0038-action-loop-cosign.md) |
+
+> **Datacore 3.0 protocol update (2026-12-19, awaiting owner ratification).** Extends DIP-0041 from executor adapters and agent generation to the full 3.0 execution substrate: `taskrun.py`, monotonic fencing tokens (`result_publish.py`), priority scheduling + RFC 5545 recurrence (`algos/scheduler.py`), circuit breakers (`algos/resilience.py`), and pluggable `LeaseStore`/`ResultPublisher` protocols (`algos/storage.py`).
+
+## Datacore 3.0 Execution Architecture
+
+In Datacore 3.0, unattended task execution runs through one minimal runtime stack:
+
+1. **Task Runner (`taskrun.py`, `taskrun_agent.py`, `taskrun_guards.py`):**
+   - Selects eligible tasks assigned to this actor from the DIP-0034 ledger using priority-weighted scheduling and recurrence evaluation (`algos/scheduler.py`).
+   - Enforces single-instance exclusivity, worktree/branch containment, quota/circuit-breaker pauses (`algos/resilience.py`), and never allows an executor to approve or merge its own work (`REVIEW` only; humans confirm `DONE`).
+2. **Fenced Result Publication (`result_publish.py`, `.datacore/docs/fenced-result-publication.md`):**
+   - Each execution lease issues a strictly monotonic `fencing_token` via `LeaseStore` (`algos/storage.py`; corresponding to the reserved `fence_token` field in DIP-0034 JSONL event `data`).
+   - Results are published through `ResultPublisher`, whose `validate_write` enforces exact `cur.fencing_token == fencing_token`, matching `holder`, and `cur.expires_at > now` before accepting writes (preventing split-brain duplicate commits after timeout or network partition).
+3. **Pluggable Storage Protocols (`algos/storage.py`):**
+   - Solo installations use `LeaseAuthority` (`result_publish.py`, wrapping pure `algos.scheduler.LeaseTable` over a `fcntl.flock`-locked `leases.json` file) plus local ledger publication; enterprise hosts inject external stores implementing the same `LeaseStore` and `ResultPublisher` typing `Protocol` interfaces with zero fork.
+4. **Executor Adapters & Registry Generation (`executors/*.py`, `gen_claude_agents.py`):**
+   - All harness/LLM calls go through `get_executor(name).run(...)`, emitting `spend.record` attestations to the DIP-0034 log rather than shelling out directly.
+
+---
+
+## Original v2 Specification (Executor Adapters & Shadow Accounting)
 
 > **Ratification note (2026-08-27).** Status moved `Draft` → `Implemented` on the
 > owner's instruction. **No human review was performed on this DIP.** It is recorded
