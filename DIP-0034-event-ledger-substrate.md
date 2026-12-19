@@ -8,7 +8,7 @@
 | **Type** | Infrastructure |
 | **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-12-06 (one line: `org/nightshift.org` stays as a printed view, owner decision of 3 December). Before: 2026-12-02, rewritten whole, ratified by the owner |
+| **Updated** | 2026-12-19 (Section 9a: reserved vNext fields and command/envelope separation for Datacore 3.0). Before: 2026-12-06 (`org/nightshift.org` stays as a printed view); 2026-12-02 (rewritten whole, ratified by the owner) |
 | **Tags** | `ledger`, `events`, `tasks`, `git`, `hash-chain` |
 | **Affects** | `<space>/ledger/`, the printed org task lists, every reader and writer of tasks |
 | **Specs** | `2-datacore/2-projects/ledger-poc/SPEC.md` (one page), `pocledger.py` (reference implementation) |
@@ -126,7 +126,7 @@ On read, a file is used up to its first bad line, and the bad line is reported. 
 - **A new event type** (for example a message on a task, which would append to a list rather than overwrite a field) is added spec first, then test, then code.
 - **Readers learn a new type before any writer uses it.** Until then, a reader that does not know the type ignores the event and reports it.
 - **Types are added, never removed.** Events stay in the files for good, so every type ever written stays readable.
-- **Data fields can be added at any time;** readers ignore fields they do not use.
+- **Data fields can be added at any time;** readers ignore fields they do not use. Optional top-level fields beyond the required Section 1 set are likewise ignored by 3.0 readers unless explicitly consumed.
 
 ### 9a. Reserved vNext fields (Datacore 3.0)
 
@@ -137,18 +137,18 @@ Datacore 3.0 reserves the following fields and structural boundary so solo git d
 | Field | Type | Meaning |
 |---|---|---|
 | `depends_on` | `list[str]` | Upstream task IDs that must complete before this task is ready (DAG edges; compatible with `algos.dag.topo_sort`). |
-| `rrule` | `str` | RFC 5545 recurrence rule string (complements org `repeat` notation; compatible with `algos.rrule`). |
-| `attempt_id` | `str` | Unique execution-attempt correlation ID (e.g., run ID) linking a claim, run log, and published result. |
-| `fence_token` | `int` | Monotonic positive integer issued by a `LeaseStore` (`result_publish.py` / `algos.scheduler.LeaseTable`) to fence stale writers. |
+| `rrule` | `str` | RFC 5545 recurrence rule string (complements org `repeat` notation; compatible with `algos.scheduler.next_occurrence`). |
+| `attempt_id` | `str` | Unique execution-attempt correlation ID (e.g., run ID) linking a claim, run log, and published result (stripped on repeating-task rollover). |
+| `fence_token` | `int` | Monotonic positive integer issued by a `LeaseStore` (`result_publish.py` / `algos.scheduler.LeaseTable`) to fence stale writers (stripped on repeating-task rollover). |
 
 - **Identity separation (`principal_id` vs `instance_id`):**
   - `principal_id` names the logical actor or role (for example `miles`, `winston`) that remains stable across restarts, containers, and hosts.
   - `instance_id` names the ephemeral runtime instance (host, container, or pod ID, for example `miles-k3s-7f9a`).
-  - In 3.0 solo/git deployments, `writer` remains `<actor>@<machine>` (equivalent to `<principal_id>@<instance_id>`). When explicit `principal_id` or `instance_id` fields appear on an event, readers treat them as authoritative and otherwise derive them by splitting `writer` on `@`.
+  - In 3.0 solo/git deployments, `writer` remains `<actor>@<machine>` (equivalent to `<principal_id>@<instance_id>`), and 3.0 replay (`taskledger.fold`) keys actor identity off `writer`. When an event emits explicit `principal_id` in solo/git mode it must match `<actor>` in `writer`; `command_payload(event)` prefers explicit `principal_id` and otherwise derives it by splitting `writer` on `@`.
 
 - **Immutable command vs transport envelope separation:**
-  - **Immutable command** — the logical state transition that future cryptographic signatures or external chain/ledger anchors digest: `{id, type, task, data, principal_id?, attempt_id?, fence_token?}`, canonically serialized (`sort_keys=True`, compact UTF-8 JSON). Exposed in code via `taskledger.command_payload(event)`.
-  - **Transport envelope** — per-file delivery and ordering metadata: `{writer, instance_id?, n, prev, lc, at, sig?, anchor?}`. Re-appending an unpublished event during Section 6 conflict recovery updates only the transport envelope (`n`, `prev`, `lc`), leaving the immutable command digest intact. Signatures and chain anchors are NOT required in 3.0.
+  - **Immutable command** — the logical state transition that future cryptographic signatures or external chain/ledger anchors digest: `{id, type, task, data, principal_id?, attempt_id?, fence_token?}`, extracted as a Python dict via `taskledger.command_payload(event)` and canonically serialized as compact UTF-8 JSON (`sort_keys=True, separators=(",", ":")`). `attempt_id` and `fence_token` may live in `data` (canonical 3.0 placement) or as optional top-level command fields; `command_payload()` checks top-level first and falls back to `data`.
+  - **Transport envelope** — per-file delivery and ordering metadata: `{writer, instance_id?, n, prev, lc, at, sig?, anchor?}`. Re-appending an unpublished event during Section 6 conflict recovery (`taskledger.reappend`) updates only the transport envelope (`n`, `prev`, `lc`, `at`) while preserving top-level command fields (`principal_id`, `attempt_id`, `fence_token`), leaving the immutable command digest intact. Signatures and chain anchors are NOT required in 3.0.
 
 ### 10. Invariants
 
