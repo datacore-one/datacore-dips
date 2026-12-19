@@ -128,6 +128,28 @@ On read, a file is used up to its first bad line, and the bad line is reported. 
 - **Types are added, never removed.** Events stay in the files for good, so every type ever written stays readable.
 - **Data fields can be added at any time;** readers ignore fields they do not use.
 
+### 9a. Reserved vNext fields (Datacore 3.0)
+
+Datacore 3.0 reserves the following fields and structural boundary so solo git deployments and enterprise or anchored hosts evolve on one event format without breaking 3.0 JSONL replay:
+
+- **Reserved task/event `data` fields** (preserved on replay; ignored by 3.0 readers that do not consume them):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `depends_on` | `list[str]` | Upstream task IDs that must complete before this task is ready (DAG edges; compatible with `algos.dag.topo_sort`). |
+| `rrule` | `str` | RFC 5545 recurrence rule string (complements org `repeat` notation; compatible with `algos.rrule`). |
+| `attempt_id` | `str` | Unique execution-attempt correlation ID (e.g., run ID) linking a claim, run log, and published result. |
+| `fence_token` | `int` | Monotonic positive integer issued by a `LeaseStore` (`result_publish.py` / `algos.scheduler.LeaseTable`) to fence stale writers. |
+
+- **Identity separation (`principal_id` vs `instance_id`):**
+  - `principal_id` names the logical actor or role (for example `miles`, `winston`) that remains stable across restarts, containers, and hosts.
+  - `instance_id` names the ephemeral runtime instance (host, container, or pod ID, for example `miles-k3s-7f9a`).
+  - In 3.0 solo/git deployments, `writer` remains `<actor>@<machine>` (equivalent to `<principal_id>@<instance_id>`). When explicit `principal_id` or `instance_id` fields appear on an event, readers treat them as authoritative and otherwise derive them by splitting `writer` on `@`.
+
+- **Immutable command vs transport envelope separation:**
+  - **Immutable command** — the logical state transition that future cryptographic signatures or external chain/ledger anchors digest: `{id, type, task, data, principal_id?, attempt_id?, fence_token?}`, canonically serialized (`sort_keys=True`, compact UTF-8 JSON). Exposed in code via `taskledger.command_payload(event)`.
+  - **Transport envelope** — per-file delivery and ordering metadata: `{writer, instance_id?, n, prev, lc, at, sig?, anchor?}`. Re-appending an unpublished event during Section 6 conflict recovery updates only the transport envelope (`n`, `prev`, `lc`), leaving the immutable command digest intact. Signatures and chain anchors are NOT required in 3.0.
+
 ### 10. Invariants
 
 1. **Convergence.** After every machine has synced, every machine's state and printed lists are identical.
