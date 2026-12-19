@@ -1,18 +1,43 @@
-# DIP-0051: Remote Space Protocol
+# DIP-0051: Space Sync & Remote Space Protocol
 
 | Field | Value |
 |-------|-------|
 | **DIP** | 0051 |
-| **Title** | Remote Space Protocol |
+| **Title** | Space Sync & Remote Space Protocol |
 | **Author** | Datacore Team |
-| **Type** | Architecture |
+| **Type** | Protocol |
 | **Status** | Draft |
 | **Created** | 2026-12-14 |
-| **Depends on** | DIP-0015 (Space Architecture & Discovery), DIP-0042 (Canonical Ledger), DIP-0044 (Actor Identity) |
+| **Updated** | 2026-12-19 |
+| **Tags** | `sync`, `git`, `remote-space`, `oidc`, `protocol` |
+| **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md), [DIP-0015](DIP-0015-semantic-organization.md) |
+| **Relates to** | [DIP-0044](DIP-0044-actor-identity.md) (Actor Identity) |
+| **Affects** | `.datacore/lib/gitsync.py`, `.datacore/lib/algos/sync_fsm.py`, `.datacore/lib/algos/org_tree_merge.py`, `.datacore/lib/spaces.py`, `.datacore/lib/remote_space.py` |
+| **Specs** | `.datacore/lib/gitsync.py`, `.datacore/lib/algos/sync_fsm.py`, `.datacore/lib/algos/org_tree_merge.py`, `.datacore/lib/spaces.py`, `.datacore/lib/remote_space.py` |
 
 ## Summary
 
-This DIP defines a minimal, vendor-neutral HTTP protocol and recursive hierarchy model for **remote Datacore spaces**. A remote space is mounted locally via a lightweight `.datacore/config.yaml` pointer (`type: remote`, `backend: http`) with no local Git clone and no credentials stored on disk in space configuration. Clients authenticate via OIDC device flow (RFC 8628), discover space metadata and authorized child subspaces through `GET /.well-known/datacore-space`, and interact with the space through six focused REST endpoints under `/api/space/v1/`.
+This Protocol DIP specifies both space-transport mechanisms in Datacore 3.0:
+
+1. **Git Space Sync (`gitsync.py` + `algos/sync_fsm.py`)** — deterministic state-machine synchronization for local Git-backed spaces with append-only shrink guards, `Layer: LOCAL` leak refusal, shared-lock nightshift coordination, 24-hour stranded-branch reporting, and honest exit/status reporting.
+2. **Remote HTTP Space Protocol (`remote_space.py` + `spaces.py`)** — a minimal, vendor-neutral HTTP protocol and recursive hierarchy model for **remote Datacore spaces**. A remote space is mounted locally via a lightweight `.datacore/config.yaml` pointer (`type: remote`, `backend: http`) with no local Git clone and no credentials stored on disk in space configuration. Clients authenticate via OIDC device flow (RFC 8628), discover space metadata and authorized child subspaces through `GET /.well-known/datacore-space`, and interact with the space through six focused REST endpoints under `/api/space/v1/`.
+
+## Git Space Sync Protocol (`gitsync.py` + `algos/sync_fsm.py`)
+
+Local Git-backed spaces synchronize through one explicit finite-state machine (`algos/sync_fsm.py`) driven by `gitsync.py`:
+
+1. **Preflight invariants (fail-closed before any commit or push):**
+   - Refuse staging any composed context file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) carrying `<!-- AUTO-GENERATED` and `Layer: LOCAL` (`SPC-3`), scanned across full file contents rather than a prefix window, and hold `*.local.*` filenames.
+   - Refuse pushing any append-only ledger/log file (`ledger/*.jsonl`, `log/*/*.jsonl`) that shrank locally compared to `HEAD` (`MEM-61`).
+   - Hold all local deletions (never auto-commit deletions), hold locally truncated tracked files (`>= 50` lines cut to `<= 20%`), and guard incoming remote merges against mass loss (`LOSS_FILES=10`, `LOSS_LINES=50`, `LOSS_KEEP=0.2`).
+   - Check `~/.datacore/state/nightshift-run.lock` with a non-blocking shared lock (`LOCK_SH | LOCK_NB`) before syncing code repos (`MEM-65`), while spaces coordinate on a per-repo exclusive `datacore-sync.lock` (`LOCK_EX | LOCK_NB`).
+2. **Deterministic conflict recovery:**
+   - Ledger file conflicts resolve by keeping the published copy and re-appending unpublished local events with fresh transport envelopes (DIP-0034 §6).
+   - Org-file conflicts resolve deterministically via three-way structural merge (`algos/org_tree_merge.py`).
+3. **Honest status & stranded-branch reporting:**
+   - Any repository ending in a failure state (`FAILURE_STATES = {"blocked", "offline", "unreachable", "refused"}`) writes `FAIL` to `sync-status.txt` and exits non-zero (`SYN-6`); transient `offline` states suppress alert dispatch while still reporting `FAIL`.
+   - Unpushed local branches aged `>= 24h` are reported explicitly so work never sits stranded silently (`SYN-5`).
+   - Alerts route through `.datacore/lib/alert_route.py`, independent of job verification.
 
 ## Motivation
 
@@ -229,7 +254,7 @@ Response (`202 Accepted` or `201 Created`):
 GET /api/space/v1/ledger/events?since=<cursor-or-iso-timestamp>
 ```
 
-Returns append-only canonical ledger events (DIP-0042) scoped to the space and authorized for the caller.
+Returns append-only canonical ledger events (DIP-0034) scoped to the space and authorized for the caller.
 
 Response (`200 OK`):
 ```json
@@ -276,7 +301,7 @@ Response (`200 OK`):
 - **No secret persistence in markers:** `spaces.py` refuses remote space markers containing credential keys or URL userinfo.
 - **Authorization-enforced discovery:** `children` lists are filtered server-side per caller identity so subspace enumeration cannot leak confidential org structure.
 - **Optimistic concurrency:** `ETag` / `If-Match` prevents silent overwrites on shared artifacts.
-- **Auditability:** All mutations SHOULD emit canonical ledger events (DIP-0042) attributed to the authenticated OIDC principal (DIP-0044) and exposed through `GET /api/space/v1/ledger/events`.
+- **Auditability:** All mutations SHOULD emit canonical ledger events (DIP-0034) attributed to the authenticated OIDC principal (DIP-0044) and exposed through `GET /api/space/v1/ledger/events`.
 
 ## Reference Implementation
 

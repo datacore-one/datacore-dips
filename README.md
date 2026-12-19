@@ -8,12 +8,14 @@ A DIP is a design document providing information to the Datacore community about
 
 ## DIP Types
 
+Four canonical types separate machine-enforced contracts from opinionated workflows:
+
 | Type | Description |
 |------|-------------|
-| **Core** | Changes to the main `datacore` repo (personal spaces) |
-| **Org** | Changes to `datacore-org` template (team spaces) |
-| **Module** | New module proposals or module standards |
-| **Process** | Changes to the DIP process itself |
+| **Protocol** | Runtime contracts, file/wire formats, algorithms, and safety boundaries enforced by code |
+| **Convention** | Opinionated workspace layout, knowledge structure, GTD workflow, git topology, and community contribution patterns |
+| **Module** | Pluggable domain capabilities and module specifications |
+| **Process** | Changes to the DIP process, templates, or release/evaluation standards |
 
 ## DIP Status
 
@@ -72,69 +74,35 @@ See [DIP-0000-template.md](DIP-0000-template.md) for the template.
 
 ## Current DIPs
 
-### Core Infrastructure
+### Protocol (Runtime Contracts & Safety Boundaries)
+
+| DIP | Title | Status |
+|-----|-------|--------|
+| [0018](DIP-0018-credential-management.md) | Credential Management & Broker | Draft |
+| [0022](DIP-0022-module-specification.md) | Module & Role Specification | Ratified |
+| [0034](DIP-0034-event-ledger-substrate.md) | Ledger | Ratified |
+| [0035](DIP-0035-job-contracts.md) | Job Contracts + Unified Verifier | Ratified |
+| [0038](DIP-0038-action-loop-cosign.md) | Unified Policy, Guardrails & Extension Bus | Ratified |
+| [0041](DIP-0041-executor-adapters.md) | Task Runner, Fencing & Executor Adapters | Ratified |
+| [0051](DIP-0051-remote-space-protocol.md) | Space Sync & Remote Space Protocol | Draft |
+
+### Convention (Workspace, Knowledge, Workflow & Contribution Patterns)
 
 | DIP | Title | Status |
 |-----|-------|--------|
 | [0001](DIP-0001-contribution-model.md) | Contribution Model | Ratified |
 | [0002](DIP-0002-layered-context-pattern.md) | Layered Context Pattern | Ratified |
-| [0005](DIP-0005-installation-upgrade.md) | Installation & Upgrade | Ratified |
-| [0014](DIP-0014-tag-taxonomy.md) | Tag Taxonomy | Ratified |
-| [0016](DIP-0016-agent-registry.md) | Agent Registry & Discoverability | Ratified |
-
-### Knowledge & Content
-
-| DIP | Title | Status |
-|-----|-------|--------|
 | [0003](DIP-0003-scaffolding-pattern.md) | Scaffolding Pattern | Ratified |
-| [0015](DIP-0015-semantic-organization.md) | Semantic Organization | Ratified |
-| [0017](DIP-0017-outbox-archive-pattern.md) | Outbox & Archive Pattern | Ratified |
-| [0019](DIP-0019-learning-architecture.md) | Learning Architecture | Ratified |
-
-### GTD & Task Management
-
-| DIP | Title | Status |
-|-----|-------|--------|
+| [0005](DIP-0005-installation-upgrade.md) | Installation & Upgrade | Ratified |
 | [0009](DIP-0009-gtd-specification.md) | GTD System Specification | Ratified |
 | [0010](DIP-0010-external-sync-architecture.md) | External Sync Architecture | Ratified |
-| [0011](DIP-0011-nightshift-module.md) | Nightshift Module | Ratified (6 December 2026, datacore-dips 21; rewritten whole, replacing the text ratified 2025-12-10 and its amendments) |
-
-### Domain Modules
-
-| DIP | Title | Status |
-|-----|-------|--------|
-| [0012](DIP-0012-crm-module.md) | CRM Module | Ratified |
-| [0013](DIP-0013-meetings-module.md) | Meetings Module | Ratified |
-
-### Process & Templates
-
-| DIP | Title | Status |
-|-----|-------|--------|
-| [0000](DIP-0000-template.md) | DIP Template | Draft |
-
-### System Architecture
-
-| DIP | Title | Status |
-|-----|-------|--------|
+| [0014](DIP-0014-tag-taxonomy.md) | Tag Taxonomy | Ratified |
+| [0015](DIP-0015-semantic-organization.md) | Semantic Organization | Ratified |
+| [0016](DIP-0016-agent-registry.md) | Agent Registry & Discoverability | Ratified |
+| [0017](DIP-0017-outbox-archive-pattern.md) | Outbox & Archive Pattern | Ratified |
+| [0019](DIP-0019-learning-architecture.md) | Learning Architecture | Ratified |
 | [0021](DIP-0021-search-research-architecture.md) | Search & Research Architecture | Ratified |
-| [0022](DIP-0022-module-specification.md) | Module Specification | Ratified |
-
-### Infrastructure & Security
-
-| DIP | Title | Status |
-|-----|-------|--------|
-| [0018](DIP-0018-credential-management.md) | Credential Management | Draft |
-| [0020](DIP-0020-whatsapp-module.md) | WhatsApp Module | Ratified |
-
-### Not yet grouped (listed 2026-11-16)
-
-These existed without a catalogue row. They are listed by number until the catalogue is regrouped.
-
-| DIP | Title | Status |
-|-----|-------|--------|
-| [0023](DIP-0023-messaging-module.md) | Messaging Module | Draft |
 | [0024](DIP-0024-reactive-hooks-infrastructure.md) | Reactive Hooks Infrastructure | Draft |
-| [0025](DIP-0025-datacore-bench.md) | Evaluation & Benchmarking (datacore-bench) | Draft |
 | [0026](DIP-0026-architectural-primitives.md) | Architectural Primitives | Draft |
 | [0027](DIP-0027-behavioural-observation-architecture.md) | Behavioural Observation Architecture | Draft |
 | [0028](DIP-0028-capture-endpoint-contract.md) | Capture Endpoint Contract | Draft |
@@ -142,20 +110,32 @@ These existed without a catalogue row. They are listed by number until the catal
 | [0031](DIP-0031-agent-error-handling.md) | Agent Error Classification & Recovery | Ratified |
 | [0032](DIP-0032-egress-enforcement.md) | Egress Enforcement | Draft |
 | [0033](DIP-0033-delivery-verification.md) | Delivery Verification & Smoke Scenarios | Draft |
-| [0034](DIP-0034-event-ledger-substrate.md) | Ledger | Ratified |
-| [0035](DIP-0035-job-contracts.md) | Job Contracts + Unified Verifier | Ratified |
 | [0036](DIP-0036-config-plane.md) | Config Plane | Ratified |
 | [0037](DIP-0037-grounded-briefings.md) | Grounded Briefings | Ratified |
-| [0038](DIP-0038-action-loop-cosign.md) | Action Loop + Co-sign | Ratified |
 | [0039](DIP-0039-server-first-artifacts.md) | Server-First Artifacts | Ratified |
 | [0040](DIP-0040-agent-consolidation.md) | Agent Consolidation | Ratified |
-| [0041](DIP-0041-executor-adapters.md) | Executor Adapters | Ratified |
 | [0044](DIP-0044-actor-identity.md) | Actor Identity | Draft |
 | [0047](DIP-0047-egress-attestation.md) | Egress Attestation — recording what agents do to the outside world | Draft |
 | [0048](DIP-0048-validation-envelope.md) | Shared Validation Envelope for PLUR Engrams ↔ EvoMap Genes | Draft — gated on Evolver-spike lift signal |
 | [0049](DIP-0049-module-tool-loading-architecture.md) | Module Tool Loading Architecture | Draft |
 | [0050](DIP-0050-cadences-as-assigned-duties.md) | Cadences as assigned duties, executed by their owners | Draft (owner ratifies) |
-| [0051](DIP-0051-remote-space-protocol.md) | Remote Space Protocol | Draft |
+
+### Module (Domain Capabilities)
+
+| DIP | Title | Status |
+|-----|-------|--------|
+| [0011](DIP-0011-nightshift-module.md) | Nightshift Module | Ratified (6 December 2026, datacore-dips 21; rewritten whole, replacing the text ratified 2025-12-10 and its amendments) |
+| [0012](DIP-0012-crm-module.md) | CRM Module | Ratified |
+| [0013](DIP-0013-meetings-module.md) | Meetings Module | Ratified |
+| [0020](DIP-0020-whatsapp-module.md) | WhatsApp Module | Ratified |
+| [0023](DIP-0023-messaging-module.md) | Messaging Module | Draft |
+
+### Process & Evaluation
+
+| DIP | Title | Status |
+|-----|-------|--------|
+| [0000](DIP-0000-template.md) | DIP Template | Draft |
+| [0025](DIP-0025-datacore-bench.md) | Evaluation & Benchmarking (datacore-bench) | Draft |
 
 ### Historical / Superseded
 

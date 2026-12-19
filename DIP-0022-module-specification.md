@@ -1,19 +1,36 @@
-# DIP-0022: Module Specification
+# DIP-0022: Module & Role Specification
 
 | Field | Value |
 |-------|-------|
 | **DIP** | 0022 |
-| **Title** | Module Specification |
+| **Title** | Module & Role Specification |
 | **Author** | @datacore-one |
-| **Type** | Standards Track |
+| **Type** | Protocol |
 | **Status** | Ratified |
 | **Created** | 2026-02-20 |
-| **Updated** | 2026-09-13 |
-| **Tags** | `modules`, `mcp`, `skills`, `agents`, `engrams`, `workflows`, `architecture` |
-| **Affects** | `.datacore/modules/`, `datacore-mcp`, `module.yaml`, `SKILL.md`, `CATALOG.md` |
-| **Specs** | `datacore-specification.md`, `DIP-0002`, `DIP-0009`, `DIP-0014`, `DIP-0016`, `DIP-0019` |
+| **Updated** | 2026-12-19 (Datacore 3.0 protocol update: unified `role.yaml` / `module.yaml` schema with `operating_mode` and `authority_policy`, DAG dependency ordering, context composition — awaiting owner ratification of 3.0 updates) |
+| **Tags** | `modules`, `roles`, `mcp`, `skills`, `agents`, `workflows`, `dag`, `protocol` |
+| **Affects** | `.datacore/modules/`, `.datacore/lib/role_manifest.py`, `.datacore/docs/role-manifest-schema.md`, `.datacore/templates/roles/chief-of-staff.base.md`, `.datacore/lib/module_manifest.py`, `.datacore/lib/algos/dag.py`, `.datacore/lib/context_merge.py`, `.datacore/lib/module_context.py`, `.datacore/lib/validate_module.py` |
+| **Specs** | `.datacore/lib/role_manifest.py`, `.datacore/docs/role-manifest-schema.md`, `.datacore/templates/roles/chief-of-staff.base.md`, `.datacore/lib/module_manifest.py`, `.datacore/lib/algos/dag.py`, `.datacore/lib/context_merge.py`, `.datacore/lib/module_context.py`, `.datacore/lib/validate_module.py` |
 | **Agents** | `create-module`, `module-registrar` |
 | **Skills** | `create-module` |
+
+> **Datacore 3.0 protocol update (2026-12-19, awaiting owner ratification).** Standardizes role manifests (`operating_mode`, `authority_policy`), DAG module/task dependency validation (`algos/dag.py`), and deterministic layered context merging (`context_merge.py`, `module_context.py`, `validate_module.py`) so solo installations, Docker Compose fleets, and enterprise clusters share one manifest contract.
+
+## Datacore 3.0 Role Manifests & Module Validation
+
+In addition to the five capability layers below, Datacore 3.0 adds three runtime protocol contracts for modules and agent roles:
+
+1. **Unified Role Manifest (`role_manifest.py`, `.datacore/docs/role-manifest-schema.md`, `.datacore/templates/roles/chief-of-staff.base.md`):**
+   - Roles and role-bearing modules declare `operating_mode` (`resident | periodic | on-demand`) and a strictly validated `authority_policy` (`can_spend`, `can_communicate_externally`, `can_merge`, `can_deploy`, `max_spend_usd`, `approval_required`, `allowed_effects`, `denied_effects`, `escalates_to`; unknown keys are rejected).
+   - Validated deterministically by `role_manifest.py` so solo Datacore, local fleets, and hosted orchestrators consume one schema without per-host forks.
+2. **Acyclic Dependency Ordering (`algos/dag.py`):**
+   - Provides Kahn's topological sort (`topo_sort`) with explicit `CycleError` cycle detection for task/module dependency graphs.
+3. **Module Manifest & Layered Context Validation (`module_manifest.py`, `context_merge.py`, `module_context.py`, `validate_module.py`):**
+   - `module_manifest.py` validates DIP-0022 v2 `module.yaml` schemas, fail-closed permission guards, and optional Ed25519 signatures; `validate_module.py` checks skeleton structure and placeholder hygiene.
+   - Module context layers (`CLAUDE.base.md` + `.space.md` + `.local.md`) compose deterministically without ever leaking `Layer: LOCAL` content into tracked files.
+
+---
 
 ## Summary
 

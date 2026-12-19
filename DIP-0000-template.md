@@ -5,10 +5,10 @@
 | **DIP** | 0000 |
 | **Title** | DIP Template |
 | **Author** | Datacore Team |
-| **Type** | Process |
+| **Type** | Protocol \| Convention \| Module \| Process |
 | **Status** | Draft |
 | **Created** | 2025-12-01 |
-| **Updated** | 2025-12-01 |
+| **Updated** | 2026-12-19 |
 | **Tags** | `template`, `process` |
 | **Affects** | `dips/` |
 | **Specs** | - |
