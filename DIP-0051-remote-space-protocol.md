@@ -1,18 +1,43 @@
-# DIP-0051: Remote Space Protocol
+# DIP-0051: Space Sync & Remote Space Protocol
 
 | Field | Value |
 |-------|-------|
 | **DIP** | 0051 |
-| **Title** | Remote Space Protocol |
+| **Title** | Space Sync & Remote Space Protocol |
 | **Author** | Datacore Team |
-| **Type** | Architecture |
+| **Type** | Protocol |
 | **Status** | Draft |
 | **Created** | 2026-12-14 |
-| **Depends on** | DIP-0015 (Space Architecture & Discovery), DIP-0042 (Canonical Ledger), DIP-0044 (Actor Identity) |
+| **Updated** | 2026-12-19 |
+| **Tags** | `sync`, `git`, `remote-space`, `oidc`, `protocol` |
+| **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md), [DIP-0015](DIP-0015-semantic-organization.md) |
+| **Relates to** | [DIP-0044](DIP-0044-actor-identity.md) (Actor Identity) |
+| **Affects** | `.datacore/lib/gitsync.py`, `.datacore/lib/algos/sync_fsm.py`, `.datacore/lib/spaces.py`, `.datacore/lib/remote_space.py` |
+| **Specs** | `.datacore/lib/gitsync.py`, `.datacore/lib/algos/sync_fsm.py`, `.datacore/lib/spaces.py`, `.datacore/lib/remote_space.py` |
 
 ## Summary
 
-This DIP defines a minimal, vendor-neutral HTTP protocol and recursive hierarchy model for **remote Datacore spaces**. A remote space is mounted locally via a lightweight `.datacore/config.yaml` pointer (`type: remote`, `backend: http`) with no local Git clone and no credentials stored on disk in space configuration. Clients authenticate via OIDC device flow (RFC 8628), discover space metadata and authorized child subspaces through `GET /.well-known/datacore-space`, and interact with the space through six focused REST endpoints under `/api/space/v1/`.
+This Protocol DIP specifies both space-transport mechanisms in Datacore 3.0:
+
+1. **Git Space Sync (`gitsync.py` + `algos/sync_fsm.py`)** — deterministic state-machine synchronization for local Git-backed spaces with append-only shrink guards, `Layer: LOCAL` leak refusal, shared-lock nightshift coordination, 24-hour stranded-branch reporting, and honest exit/status reporting.
+2. **Remote HTTP Space Protocol (`remote_space.py` + `spaces.py`)** — a minimal, vendor-neutral HTTP protocol and recursive hierarchy model for **remote Datacore spaces**. A remote space is mounted locally via a lightweight `.datacore/config.yaml` pointer (`type: remote`, `backend: http`) with no local Git clone and no credentials stored on disk in space configuration. Clients authenticate via OIDC device flow (RFC 8628), discover space metadata and authorized child subspaces through `GET /.well-known/datacore-space`, and interact with the space through six focused REST endpoints under `/api/space/v1/`.
+
+## Git Space Sync Protocol (`gitsync.py` + `algos/sync_fsm.py`)
+
+Local Git-backed spaces synchronize through one explicit finite-state machine (`algos/sync_fsm.py`) driven by `gitsync.py`:
+
+1. **Preflight invariants (fail-closed before any commit or push):**
+   - Refuse staging any file carrying `Layer: LOCAL` (`SPC-3`), scanned across full file contents rather than a prefix window.
+   - Refuse pushing any append-only ledger/log file (`ledger/*.jsonl`, `log/*/*.jsonl`) that shrank locally compared to `HEAD` (`MEM-61`).
+   - Refuse commits that would delete more than the configured mass-deletion threshold (`ENG-2026-0311-001`).
+   - Hold a non-blocking shared lock check (`LOCK_SH | LOCK_NB`) against the overnight runner lock so sync never collides with active task execution (`MEM-65`).
+2. **Deterministic conflict recovery:**
+   - Ledger file conflicts resolve by keeping the published copy and re-appending unpublished local events with fresh transport envelopes (DIP-0034 §6).
+   - Org-file conflicts resolve deterministically via three-way structural merge (`algos/org_tree_merge.py`).
+3. **Honest status & stranded-branch reporting:**
+   - Any repository ending in a failure state (`refused`, `conflict`, `push_failed`, `pull_failed`, `error`) writes `FAIL` to `sync-status.txt` and exits non-zero (`SYN-6`). Transient `offline` states exit cleanly without alert spam.
+   - Unpushed local branches aged `>= 24h` are reported explicitly so work never sits stranded silently (`SYN-5`).
+   - Alerts route through `.datacore/lib/alert_route.py`, independent of job verification.
 
 ## Motivation
 

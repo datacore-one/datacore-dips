@@ -5,16 +5,36 @@
 | **DIP** | 0035 |
 | **Title** | Job Contracts + Unified Verifier |
 | **Author** | Datacore Team |
-| **Type** | Infrastructure |
+| **Type** | Protocol |
 | **Status** | Ratified |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-08-27 |
-| **Tags** | `jobs`, `verification`, `manifest`, `artifacts`, `metric-attest`, `datacore-v2` |
-| **Affects** | `.datacore/lib/jobs/` (`manifest.py`, `checks.py`, `manifest.yaml`), `.datacore/lib/job_verify.py` |
-| **Specs** | `.datacore/lib/jobs/*.py`, `.datacore/lib/job_verify.py` |
-| **Agents** | any process operating a scheduled job on workstation/server/executor; `job_verify.py` itself as the verification runner |
-| **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) — hard: event schema, `EventLog`, actor resolution (DIP-0034 is itself unratified/Draft, so this dependency chain is Draft → Draft) |
-| **Relates to** | DIP-0034 (Event Ledger Substrate — `metric.attest` sink), `ENG-2026-0729-016` (ledger-mindset direction, item 2: verification contracts), `ENG-2026-0728-001` (silent-degradation failure genre), `ENG-2026-0423-001` (nightshift git-lock silent failure — same failure genre) |
+| **Updated** | 2026-12-19 (Datacore 3.0 protocol update: `jobcheck.py`, repair-judge boundaries, escalation/report helpers, SLO burn-rate tracking — awaiting owner ratification of 3.0 updates) |
+| **Tags** | `jobs`, `verification`, `manifest`, `artifacts`, `metric-attest`, `slo`, `protocol` |
+| **Affects** | `.datacore/lib/jobcheck.py`, `.datacore/lib/job_alerts.py`, `.datacore/lib/job_report.py`, `.datacore/lib/job_attestations.py`, `.datacore/lib/reliability_scoreboard.py`, `.datacore/lib/algos/slo.py`, `.datacore/lib/jobs/manifest.py`, `.datacore/lib/jobs/fix_check.py`, `.datacore/lib/jobs/recurrence.py`, `.datacore/lib/jobs/peer_checker_watch.py` |
+| **Specs** | `.datacore/lib/jobcheck.py`, `.datacore/lib/job_alerts.py`, `.datacore/lib/job_report.py`, `.datacore/lib/job_attestations.py`, `.datacore/lib/reliability_scoreboard.py`, `.datacore/lib/algos/slo.py`, `.datacore/lib/jobs/manifest.py`, `.datacore/lib/jobs/fix_check.py`, `.datacore/lib/jobs/recurrence.py`, `.datacore/lib/jobs/peer_checker_watch.py` |
+| **Agents** | any process operating a scheduled job on workstation/server/executor; `jobcheck.py` as the verification runner |
+| **Depends** | [DIP-0034](DIP-0034-event-ledger-substrate.md) (Ledger) |
+| **Relates to** | [DIP-0031](DIP-0031-agent-error-handling.md), [DIP-0034](DIP-0034-event-ledger-substrate.md), [DIP-0038](DIP-0038-action-loop-cosign.md), [DIP-0041](DIP-0041-executor-adapters.md) |
+
+> **Datacore 3.0 protocol update (2026-12-19, awaiting owner ratification).** Supersedes the legacy `job_verify.py` + `jobs/autofix.py` + `morning_repair.py` pipeline with the single-pass verifier `jobcheck.py`, extracted alerting/reporting modules (`job_alerts.py`, `job_report.py`), and multi-window SLO burn-rate scoring (`algos/slo.py`, `reliability_scoreboard.py`).
+
+## Datacore 3.0 Verification Architecture
+
+Datacore 3.0 keeps the declarative manifest contract (`jobs/manifest.yaml` + local overlay `manifest.local.yaml`) and replaces the multi-script repair/alert sprawl with four focused components:
+
+1. **Single Verifier & Repair Filer (`jobcheck.py`):**
+   - Resolves renamed machine aliases through the installation roster (`actor_to_machine`, `OPS-17`) and refuses to verify another fleet's tracked manifest on a fresh install (`INS-3`).
+   - Enforces a first-seen freshness grace window per `(space, machine)` so newly declared jobs are not failed before their first scheduled window elapses (`OPS-15`).
+   - Emits one `metric.attest` (`metric: "job.verify"`) per judged job to the DIP-0034 log, files or reopens at most one `repair:<job>` task per failing job (assigned to a *different* agent than the failing host's resident agent, or to a person for host/owner jobs), records filings in `org/inbox.org` without ever touching projected `next_actions.org` (`P0-4`), and closes open repairs automatically on pass.
+2. **Judge-Integrity Boundary (`jobcheck.py check`, `jobs/fix_check.py`):**
+   - A repair's done-check verifies the job's canonical contract SHA is unchanged and rejects any PR that touches judge files (`jobs/manifest.yaml`, `jobs/fix_check.py`, `lib/job_verify.py`, `lib/jobcheck.py`, `lib/taskrun.py`, `AGT-6`).
+   - An open producer-only PR holds the repair in review; a merged PR only closes the repair once the unchanged artifact check passes again.
+3. **Escalation Dedup & Reporting (`job_alerts.py`, `job_report.py`, `jobs/recurrence.py`):**
+   - Deduplicates escalations per `(job, fingerprint)`, surfaces withheld/paused repairs past the 24-hour window (`MSG-13`), caps nightly repair delegation batches (`MEM-66`), distinguishes transport vs. code delivery failures (`MSG-10`), and explicitly reports `"could not tell"` whenever a probe itself fails (`DAY-6`).
+4. **Reliability Scoreboard & SLO Burn Rates (`job_attestations.py`, `reliability_scoreboard.py`, `algos/slo.py`, `jobs/peer_checker_watch.py`):**
+   - Computes multi-window error-budget burn rates from `metric.attest` logs and watches peer verifiers so a silent checker cannot hide a silent host.
+
+---
 
 > **Ratification note (2026-08-27).** Status moved `Draft` → `Implemented` on the
 > owner's instruction. **No human review was performed on this DIP.** It is recorded
