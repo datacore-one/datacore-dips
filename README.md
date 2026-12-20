@@ -119,6 +119,7 @@ See [DIP-0000-template.md](DIP-0000-template.md) for the template.
 | [0048](DIP-0048-validation-envelope.md) | Shared Validation Envelope for PLUR Engrams ↔ EvoMap Genes | Draft — gated on Evolver-spike lift signal |
 | [0049](DIP-0049-module-tool-loading-architecture.md) | Module Tool Loading Architecture | Draft |
 | [0050](DIP-0050-cadences-as-assigned-duties.md) | Cadences as assigned duties, executed by their owners | Draft (owner ratifies) |
+| [0051](DIP-0051-git-sync.md) | Git Sync: one door, one lock per repository, every machine able to take updates | Ratified |
 
 ### Module (Domain Capabilities)
 
